@@ -1,0 +1,28 @@
+name: publish
+
+# Publishes the 0.0.1 placeholder once, so npm keeps this file as the trusted publisher: an unused one is dropped after
+# two days. The scaffold replaces this workflow under the same file name with the tag release.
+
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - run: npm publish --access public --provenance
+        working-directory: packages/basalt-ui-mail

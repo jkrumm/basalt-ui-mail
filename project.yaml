@@ -1,0 +1,7 @@
+# How the factory ships this project (software-factory docs/project.md).
+apiVersion: factory/v2
+name: basalt-ui-mail
+deploy:
+  mode: none # no instance yet; the demo row adds one
+ship:
+  - { via: push } # a published package, shipped by push like its siblings

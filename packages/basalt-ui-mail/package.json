@@ -1,0 +1,15 @@
+{
+  "name": "basalt-ui-mail",
+  "version": "0.0.1",
+  "description": "Mail client frontend for React in the Basalt look. Placeholder: install 0.1.0 or later.",
+  "license": "Apache-2.0",
+  "author": "Johannes Krumm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jkrumm/basalt-ui-mail.git",
+    "directory": "packages/basalt-ui-mail"
+  },
+  "files": [
+    "README.md"
+  ]
+}
