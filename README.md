@@ -1,7 +1,63 @@
 # Basalt Mail
 
-A mail client frontend for React, in the [Basalt UI](https://basalt-ui.com) look. It draws the inbox, the conversation and the composer over a mail source you plug in; it is no mail server and stores no mail.
+A mail client frontend for React in the [Basalt UI](https://basalt-ui.com) look. It draws mail from a source you plug in; it is no mail server and stores no mail.
 
-Under construction: the first usable release is 0.1.0.
+`basalt-ui-mail` 0.1.0 gives your server the mail types, the search query parser, an HTTP mail source and the routes that serve one. The React UI (inbox, conversation, composer) is planned and not in this release.
+
+## Entry points
+
+- `basalt-ui-mail/core`: the types, the `MailSource` contract, `parseQuery`/`formatQuery`, an in-memory source and conformance cases for your own source.
+- `basalt-ui-mail/seed`: invented mail for demos and tests.
+- `basalt-ui-mail/http`: `createHttpMailSource` reads a served source back.
+- `basalt-ui-mail/elysia`: `mailRoutes` serves any `MailSource`. It needs the optional peer `elysia` 2.0.0-rc.5.
+
+## Example
+
+```ts
+// server.ts
+import { Elysia } from 'elysia'
+import { createMemorySource } from 'basalt-ui-mail/core'
+import { mailRoutes } from 'basalt-ui-mail/elysia'
+import { seedMail } from 'basalt-ui-mail/seed'
+
+const source = createMemorySource({ data: seedMail({ now: new Date() }) })
+
+new Elysia()
+  .use(
+    mailRoutes({
+      sourceFor: (request) => {
+        if (request.headers.get('authorization') !== `Bearer ${process.env.MAIL_TOKEN}`) {
+          throw new Response(null, { status: 401 })
+        }
+        return source
+      },
+    }),
+  )
+  .listen(3000)
+```
+
+```ts
+// client.ts
+import { parseQuery } from 'basalt-ui-mail/core'
+import { createHttpMailSource } from 'basalt-ui-mail/http'
+
+const mail = createHttpMailSource({
+  baseUrl: 'http://localhost:3000/api/mail',
+  fetch: (input, init) =>
+    fetch(input, {
+      ...init,
+      headers: { ...init?.headers, authorization: `Bearer ${process.env.MAIL_TOKEN}` },
+    }),
+})
+
+console.log(parseQuery('from:ada is:unread').terms)
+console.log((await mail.list({ limit: 3 })).items)
+```
+
+## Security
+
+The routes check no credentials, so your host must, for example by throwing a 401 `Response` from `sourceFor`.
+
+The package does not sanitise HTML. Your server must sanitise it before a source hands out `Message.html`. The package will only frame sanitised HTML.
 
 Licence: Apache-2.0.
