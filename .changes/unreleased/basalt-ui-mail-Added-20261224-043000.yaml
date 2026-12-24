@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: The core types the whole MailSource contract and ships createMemorySource, which reads mail from plain data, and mailSourceConformance, the nine reading cases any source can run in its own tests.
+time: 2026-12-24T04:30:00.000000+01:00

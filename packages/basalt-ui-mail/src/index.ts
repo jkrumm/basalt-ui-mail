@@ -1,2 +1,2 @@
-/** The root entry. It re-exports the core once there is one. */
-export {}
+/** The root entry: the core. */
+export * from './core/index.js'

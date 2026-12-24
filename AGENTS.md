@@ -1,7 +1,8 @@
 # basalt-ui-mail — Agent Instructions
 
 A mail client frontend for React in the basalt-ui look: one published package, `packages/basalt-ui-mail`. It draws
-mail from a source the consumer plugs in; it is no mail server and stores no mail.
+mail from a source the consumer plugs in (`MailSource`, `src/core/source.ts`; every implementation passes
+`mailSourceConformance`); it is no mail server and stores no mail.
 
 ## Design system — read DESIGN.md
 
