@@ -216,4 +216,21 @@ describe('the wire', () => {
     expect(await changes(source.watch)).toEqual([{ ids: null }])
     expect(attempts).toBe(2)
   })
+
+  test('a stream that ends before ready, as a draining server answers, is not a reconnect', async () => {
+    const drain = new AbortController()
+    drain.abort()
+    const draining = serve({ drainSignal: drain.signal })
+    const { fetch } = serve()
+    let attempts = 0
+    const source = createHttpMailSource({
+      baseUrl: BASE,
+      fetch: (input, init) => {
+        attempts += 1
+        return attempts <= 2 ? draining.fetch(input, init) : fetch(input, init)
+      },
+    })
+    expect(await changes(source.watch)).toEqual([{ ids: null }])
+    expect(attempts).toBe(3)
+  })
 })

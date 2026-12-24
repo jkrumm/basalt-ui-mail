@@ -137,13 +137,14 @@ export function createHttpMailSource(options: HttpMailSourceOptions): MailSource
         await openEventStream(`${base}/watch`, {
           fetch: send,
           signal,
-          onOpen: () => {
-            // Whatever changed while there was no stream is unknown: one report, read again.
-            if (lost) report(null)
-            lost = false
-            wait = RECONNECT_MIN_MS
-          },
           onEvent: (event, data) => {
+            // Only `ready` proves the server watches: a draining one answers and ends without it.
+            if (event === 'ready') {
+              // Whatever changed while there was no stream is unknown: one report, read again.
+              if (lost) report(null)
+              lost = false
+              wait = RECONNECT_MIN_MS
+            }
             if (event === 'change') report((JSON.parse(data) as MailChange).ids)
           },
         })

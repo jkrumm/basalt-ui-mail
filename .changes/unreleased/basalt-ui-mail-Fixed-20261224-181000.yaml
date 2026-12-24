@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: 'The HTTP source keeps backing off, and reports no change, while a shutting-down server ends each `/watch` stream at once.'
+time: 2026-12-24T18:10:00.000000+01:00

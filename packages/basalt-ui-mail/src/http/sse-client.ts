@@ -7,8 +7,6 @@ export interface OpenEventStreamOptions {
   fetch: FetchLike
   /** Aborting ends the stream and resolves the promise. */
   signal: AbortSignal
-  /** Called once the server has answered 2xx, before the first frame. */
-  onOpen: () => void
   /** Called per frame with its `event:` name and its `data:` lines joined. */
   onEvent: (event: string, data: string) => void
 }
@@ -51,7 +49,6 @@ export async function openEventStream(url: string, options: OpenEventStreamOptio
     })
     if (!response.ok || response.body === null)
       throw new Error(`no event stream: ${response.status}`)
-    options.onOpen()
     const decoder = new TextDecoder()
     const feed = frameParser(options.onEvent)
     // oxlint-disable-next-line basalt/data-primitive -- this is the fetch reader itself, UI-free and without basalt-ui; no basalt-ui gap
