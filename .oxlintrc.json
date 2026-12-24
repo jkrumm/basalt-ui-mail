@@ -203,7 +203,8 @@
         "RecentList": "div",
         "RevisionList": "div",
         "SmartInput": "div",
-        "StaticTable": "div"
+        "StaticTable": "div",
+        "DateTimePicker": "div"
       }
     }
   }

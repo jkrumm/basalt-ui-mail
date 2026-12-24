@@ -1,2 +1,3 @@
 /** The React parts. No Node. */
-export {}
+export { ConversationList } from './list.js'
+export type { ConversationListProps } from './list.js'

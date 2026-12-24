@@ -1,0 +1,136 @@
+/**
+ * `ConversationList`: a mailbox's conversations as rows of sender, time, subject and one line of what the mail
+ * asks (or says, or its opening words), with Done and Snooze on each row. It takes rows and callbacks and fetches
+ * nothing. `groups="inbox"` files the rows under the sticky headers To do and New; `groups="none"` keeps the
+ * period headers of `MailList`.
+ */
+import type { ReactElement, ReactNode } from 'react'
+import type { IconComponent } from 'basalt-ui/core/ports'
+import type { MailItem, MailListProps } from 'basalt-ui/cards'
+import { MailList } from 'basalt-ui/cards'
+import { Tooltip } from 'basalt-ui/ui/tooltip'
+import { VirtualList } from 'basalt-ui/ui/virtual-list'
+import type { ConversationRow } from '../core/types.js'
+
+export type ConversationListProps = {
+  rows: readonly ConversationRow[]
+  /** `inbox` files each row under To do or New; `none` under the period headers. Default `none`. */
+  groups?: 'inbox' | 'none' | undefined
+  /** The row shown in the reader. */
+  activeId?: string | null | undefined
+  /** A click, Enter or Space on a row. */
+  onOpen: (id: string) => void
+  onDone: (id: string) => void
+  onSnooze: (id: string) => void
+  hasMore?: boolean | undefined
+  onLoadMore?: (() => void) | undefined
+  /** The reading time the period headers are read against. */
+  now: Date | number
+  phase?: MailListProps['phase']
+  /** The cause shown when there are no rows; `MailList`'s own text when omitted. */
+  emptyText?: string | undefined
+}
+
+type RowAction = NonNullable<MailListProps['actions']>[number]
+
+const TODO = { id: 'todo', label: 'To do' }
+const NEW = { id: 'new', label: 'New' }
+
+const isToDo = (row: ConversationRow): boolean => row.state === 'todo'
+
+/** The trimmed text, or null where it is absent or blank. */
+function text(value: string | null | undefined): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+/** The line a row carries: what the mail asks, else its summary, else its opening words. */
+function lineOf(row: ConversationRow): string {
+  return text(row.insight?.ask) ?? text(row.insight?.summary) ?? row.snippet
+}
+
+function toItem(row: ConversationRow): MailItem {
+  return {
+    id: row.id,
+    from: { name: text(row.from.name) ?? row.from.address },
+    subject: row.subject,
+    snippet: lineOf(row),
+    at: new Date(row.at),
+    strong: row.state === 'new' || (row.state === null && row.unread),
+  }
+}
+
+/** A glyph in a 24-unit box, named by a tooltip: the icon carries no text of its own. */
+function iconAction(label: string, paths: ReactNode): IconComponent {
+  return function RowIcon({ className, size, 'aria-hidden': hidden }) {
+    return (
+      <Tooltip label={label}>
+        <span className="inline-flex">
+          <svg
+            viewBox="0 0 24 24"
+            width={size ?? '1em'}
+            height={size ?? '1em'}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={className}
+            aria-hidden={hidden}
+          >
+            {paths}
+          </svg>
+        </span>
+      </Tooltip>
+    )
+  }
+}
+
+const DoneIcon = iconAction('Done', <path d="M20 6 9 17l-5-5" />)
+const SnoozeIcon = iconAction(
+  'Snooze',
+  <>
+    <circle cx="12" cy="13" r="8" />
+    <path d="M12 9v4l2.5 2.5" />
+  </>,
+)
+
+export function ConversationList({
+  rows,
+  groups = 'none',
+  activeId = null,
+  onOpen,
+  onDone,
+  onSnooze,
+  hasMore,
+  onLoadMore,
+  now,
+  phase,
+  emptyText,
+}: ConversationListProps): ReactElement {
+  const inbox = groups === 'inbox'
+  const ordered = inbox ? [...rows.filter(isToDo), ...rows.filter((row) => !isToDo(row))] : rows
+  const groupById = new Map(rows.map((row) => [row.id, isToDo(row) ? TODO : NEW] as const))
+  const actions: RowAction[] = [
+    { id: 'done', label: 'Done', icon: DoneIcon, run: (item) => onDone(item.id) },
+    { id: 'snooze', label: 'Snooze', icon: SnoozeIcon, run: (item) => onSnooze(item.id) },
+  ]
+
+  return (
+    <MailList
+      label="Conversations"
+      items={ordered.map(toItem)}
+      now={now}
+      active={activeId}
+      onActiveChange={onOpen}
+      actions={actions}
+      groupOf={inbox ? (item) => groupById.get(item.id) ?? NEW : undefined}
+      hasMore={hasMore}
+      onLoadMore={onLoadMore}
+      phase={phase}
+      empty={emptyText === undefined ? undefined : { cause: emptyText }}
+      virtual={VirtualList}
+    />
+  )
+}

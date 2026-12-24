@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'A conversation list, `ConversationList`: rows of who, what each mail asks and the Done and Snooze actions, under To do and New headers or the period headers.'
+time: 2026-12-24T15:53:41.319323+01:00

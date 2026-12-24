@@ -1,1 +1,2 @@
-/* The styles of the mail parts. */
+/* The styles of the mail parts. The source line lets a host's Tailwind see the classes of this package. */
+@source "../";
