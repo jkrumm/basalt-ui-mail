@@ -68,7 +68,7 @@ export const FIXTURES: Fixture[] = [
   { name: 'data-image', html: `<img src="${DATA}" alt="dot"><p>inline</p>`, keeps: ['img[src^="data:image/png"]'] },
   {
     name: 'own-dark',
-    html: `<html><head><title>Sale</title><style>.hero > h1{color:#f5f5f5} @media (max-width:500px){.hero{padding:4px}}</style></head><body bgcolor="#101014"><div class="hero" style="padding:16px"><h1>Night sale</h1><font color="#cccccc">Ends Friday</font></div></body></html>`,
+    html: `<html><head><title>Sale</title><style>.hero > h1{color:#f5f5f5} @media (max-width:500px){.hero{padding:4px}}</style></head><body bgcolor="#101014" style="background-image:url(https://evil.test/body.png);position:fixed"><div class="hero" style="padding:16px"><h1>Night sale</h1><font color="#cccccc">Ends Friday</font></div></body></html>`,
     keeps: ['font[color="#cccccc"]', '[style*="background-color"]'],
   },
   {
