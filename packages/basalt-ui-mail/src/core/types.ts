@@ -8,7 +8,10 @@
 export const LANES = ['people', 'reading', 'records', 'noise'] as const
 export type Lane = (typeof LANES)[number]
 
-/** Where a conversation lies at the provider. */
+/**
+ * Where a conversation lies at the provider. The owner setting the state done archives it; a reply that settles it
+ * (an outgoing mail) leaves it where it lies.
+ */
 export const FOLDERS = ['inbox', 'archive', 'trash', 'spam'] as const
 export type Folder = (typeof FOLDERS)[number]
 

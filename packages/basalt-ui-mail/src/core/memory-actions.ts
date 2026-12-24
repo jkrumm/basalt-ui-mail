@@ -211,6 +211,8 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
       if (Date.parse(row.snoozeUntil) > time) continue
       // Data that arrived snoozed names no earlier state.
       setState(row, before.get(row.id) ?? 'todo')
+      // What was done before the snooze is archived again.
+      if (row.state !== null) follow(row, row.state)
       changed.push(row.id)
     }
     for (const { item, draft } of outbox) {

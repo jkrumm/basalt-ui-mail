@@ -281,6 +281,13 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
       await advance(HOUR + 1000)
       const awake = await row(source, 'offer')
       equal([awake.state, awake.snoozeUntil ?? null], ['todo', null], 'the state before')
+
+      await source.act(['offer'], { type: 'state', state: 'done' }, newKey())
+      const later = new Date(Date.now() + 3 * HOUR).toISOString()
+      await source.act(['offer'], { type: 'snooze', until: later }, newKey())
+      await advance(3 * HOUR)
+      const again = await row(source, 'offer')
+      equal([again.state, again.folder], ['done', 'archive'], 'done stays archived')
     },
   ],
   [
