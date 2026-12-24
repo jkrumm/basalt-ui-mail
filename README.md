@@ -20,13 +20,16 @@ import { createMemorySource } from 'basalt-ui-mail/core'
 import { mailRoutes } from 'basalt-ui-mail/elysia'
 import { seedMail } from 'basalt-ui-mail/seed'
 
+const token = process.env.MAIL_TOKEN
+if (!token) throw new Error('MAIL_TOKEN is not set')
+
 const source = createMemorySource({ data: seedMail({ now: new Date() }) })
 
 new Elysia()
   .use(
     mailRoutes({
       sourceFor: (request) => {
-        if (request.headers.get('authorization') !== `Bearer ${process.env.MAIL_TOKEN}`) {
+        if (request.headers.get('authorization') !== `Bearer ${token}`) {
           throw new Response(null, { status: 401 })
         }
         return source
