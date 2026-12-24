@@ -23,6 +23,8 @@ An empty paragraph keeps a `br`, because mail clients give an empty `p` no heigh
 
 Word lists paste as paragraphs with a bullet glyph in all three editor candidates.
 
+The subset allows no `start` attribute, so a numbered list that starts at 3 is sent starting at 1.
+
 ## Plain-text alternative
 
 `text.ts` derives plain text from the serialised HTML: a blank line between blocks, `- ` and `1. ` lists, `> ` quotes and `label <url>` links. `editor.getText()` would drop link targets and list markers.
