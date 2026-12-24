@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: basalt-ui-mail/seed ships seedMail, a deterministic mailbox of invented mail for demos and tests that covers every lane, state and awkward shape.
+time: 2026-12-24T11:00:00.000000+01:00
