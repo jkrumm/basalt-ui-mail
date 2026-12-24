@@ -73,7 +73,8 @@ function iconAction(label: string, paths: ReactNode): IconComponent {
             height={size ?? '1em'}
             fill="none"
             stroke="currentColor"
-            strokeWidth={2}
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
             strokeLinecap="round"
             strokeLinejoin="round"
             className={className}
