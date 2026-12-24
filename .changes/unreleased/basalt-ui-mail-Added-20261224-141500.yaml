@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'Read `folder` on a conversation row, list unsent drafts with `draft.list()`, suggest recipients with `contacts(query, limit)`, show `to`, `subject` and `draftId` of an outbox item and `syncedAt` of an account. Only the lane `people` carries a state, the other lanes hide what left the inbox, allowed senders report no blocked images, and attachments hold at most 18 MB per mail.'
+time: 2026-12-24T14:15:00.000000+01:00

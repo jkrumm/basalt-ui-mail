@@ -102,6 +102,7 @@ export function conversation(
     hasAttachments: false,
     at,
     lane: 'people',
+    folder: 'inbox',
     state: 'new',
     setBy: 'rule',
     insight: null,
@@ -181,8 +182,8 @@ export function fullConversation(): Conversation {
 export function mailbox(): MailData {
   return {
     accounts: [
-      { id: 'work', address: OWNER.address, health: 'ok' },
-      { id: 'home', address: 'robin@example.net', health: 'reauth' },
+      { id: 'work', address: OWNER.address, health: 'ok', syncedAt: '2026-03-06T09:00:00.000Z' },
+      { id: 'home', address: 'robin@example.net', health: 'reauth', syncedAt: null },
     ],
     conversations: [
       conversation('receipt', '2026-03-01T08:00:00.000Z', { lane: 'records', state: null }),
@@ -191,9 +192,10 @@ export function mailbox(): MailData {
       conversation('digest', '2026-03-04T08:00:00.000Z', {
         accountId: 'home',
         lane: 'reading',
+        state: null,
         unread: true,
       }),
-      conversation('a-tie', '2026-03-03T08:00:00.000Z', { state: 'done' }),
+      conversation('a-tie', '2026-03-03T08:00:00.000Z', { state: 'done', folder: 'archive' }),
       conversation('advert', '2026-03-06T08:00:00.000Z', {
         accountId: 'home',
         lane: 'noise',

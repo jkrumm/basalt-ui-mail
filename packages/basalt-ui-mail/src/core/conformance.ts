@@ -62,7 +62,7 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
         [{ lane: 'reading' }, ['digest']],
         [{ lane: 'records' }, ['receipt']],
         [{ lane: 'noise' }, ['advert']],
-        [{ state: 'new' }, ['digest', 'hello']],
+        [{ state: 'new' }, ['hello']],
         [{ state: 'todo' }, ['offer']],
         [{ state: 'waiting' }, ['b-tie']],
         [{ state: 'snoozed' }, ['later']],
@@ -120,12 +120,12 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
     async ({ source }) => {
       const everything = {
         lanes: { people: 5, reading: 1, records: 1, noise: 1 },
-        states: { new: 2, todo: 1, waiting: 1, snoozed: 1, done: 1 },
+        states: { new: 1, todo: 1, waiting: 1, snoozed: 1, done: 1 },
         unread: { people: 2, reading: 1, records: 0, noise: 1 },
       }
       const home = {
         lanes: { people: 2, reading: 1, records: 0, noise: 1 },
-        states: { new: 2, todo: 0, waiting: 0, snoozed: 1, done: 0 },
+        states: { new: 1, todo: 0, waiting: 0, snoozed: 1, done: 0 },
         unread: { people: 1, reading: 1, records: 0, noise: 1 },
       }
       const others: ListOptions[] = [
@@ -208,7 +208,7 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
   ],
 ]
 
-/** The 9 reading cases every MailSource passes; `make` gives a fresh source holding `data` per case. */
+/** The reading cases every MailSource passes; `make` gives a fresh source holding `data` per case. */
 export function mailSourceConformance(
   make: (data: MailData) => ConformanceHarness | Promise<ConformanceHarness>,
 ): ConformanceCase[] {

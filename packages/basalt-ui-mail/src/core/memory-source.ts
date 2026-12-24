@@ -1,12 +1,12 @@
 // A MailSource over plain data: the reference the conformance suite is proven on, and the source of tests and
 // demos. The write rules are in memory-actions.ts.
 
-import { clone, createMemoryWrites } from './memory-actions.js'
+import { clone, createMemoryWrites, pageSize } from './memory-actions.js'
 import type { MemoryControls } from './memory-actions.js'
 import { matchesQuery } from './query.js'
-import { DEFAULT_LIMIT, MAX_LIMIT, MailError } from './source.js'
+import { DEFAULT_LIMIT, MailError } from './source.js'
 import type { ConversationPage, Counts, ListOptions, MailSource } from './source.js'
-import type { Conversation, MailData } from './types.js'
+import type { Conversation, ConversationRow, MailData } from './types.js'
 
 export interface MemorySourceOptions {
   /** Copied: the source never changes the caller's object. */
@@ -43,11 +43,9 @@ function parseCursor(cursor: string): Position {
   throw new MailError('invalid', 'the cursor is not one this source gave out')
 }
 
-function pageSize(limit: number): number {
-  if (!Number.isInteger(limit) || limit < 1) {
-    throw new MailError('invalid', `a limit is a whole number from 1, not ${limit}`)
-  }
-  return Math.min(limit, MAX_LIMIT)
+/** Whether a row is in its lane's list without a search: what left the inbox stays only among people. */
+function inLane({ lane, folder }: ConversationRow): boolean {
+  return lane === 'people' || folder === 'inbox'
 }
 
 function count(entries: readonly Conversation[]): Counts {
@@ -58,8 +56,9 @@ function count(entries: readonly Conversation[]): Counts {
   }
   for (const { row } of entries) {
     const { lane, state, unread } = row
-    counts.lanes[lane] += 1
     if (state !== null) counts.states[state] += 1
+    if (!inLane(row)) continue
+    counts.lanes[lane] += 1
     if (unread) counts.unread[lane] += 1
   }
   return counts
@@ -88,6 +87,7 @@ export function createMemorySource(options: MemorySourceOptions): MailSource & M
         return (
           (after === null || compare(positionOf(conversation), after) > 0) &&
           (lane === undefined || row.lane === lane) &&
+          (lane === undefined || query.trim() !== '' || inLane(row)) &&
           (state === undefined || row.state === state) &&
           matchesQuery(row, messages, query)
         )
@@ -106,7 +106,13 @@ export function createMemorySource(options: MemorySourceOptions): MailSource & M
     tick()
     const found = data.conversations.find((item) => item.row.id === id)
     if (found === undefined) throw new MailError('not-found', `no conversation ${id}`)
-    return clone({ ...found, draftId: draftId(found) })
+    const allowed = new Set(
+      data.senders.filter((item) => item.images).map((item) => item.address.toLowerCase()),
+    )
+    const messages = found.messages.map((message) =>
+      allowed.has(message.from.address.toLowerCase()) ? { ...message, blockedImages: 0 } : message,
+    )
+    return clone({ ...found, messages, draftId: draftId(found) })
   }
 
   return {

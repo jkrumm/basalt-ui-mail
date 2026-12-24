@@ -137,7 +137,7 @@ function build(spec: Spec, id: string, now: number): Conversation {
     }
   })
   const last = messages.at(-1)
-  const state = spec.lane === 'records' || spec.lane === 'noise' ? null : (spec.state ?? 'done')
+  const state = spec.lane === 'people' ? (spec.state ?? 'done') : null
   const row: ConversationRow = {
     id,
     accountId,
@@ -150,6 +150,8 @@ function build(spec: Spec, id: string, now: number): Conversation {
     hasAttachments: messages.some((message) => message.attachments.length > 0),
     at: iso(latest),
     lane: spec.lane,
+    // Done archives.
+    folder: state === 'done' ? 'archive' : 'inbox',
     state,
     setBy: spec.setBy ?? 'rule',
     insight: spec.insight ?? null,
@@ -360,7 +362,6 @@ function shaped(now: number): Spec[] {
       accountId: 'home',
       subject: SUBJECTS.reading[0] ?? '',
       lane: 'reading',
-      state: 'new',
       unread: true,
       messages: [{ body: newsletter() }],
     },
@@ -370,7 +371,6 @@ function shaped(now: number): Spec[] {
       accountId: 'home',
       subject: 'Night walk on Saturday',
       lane: 'reading',
-      state: 'done',
       setBy: 'provider',
       messages: [{ body: darkMail() }],
     },
@@ -497,7 +497,6 @@ function ordinary(index: number, now: number, roll: Dice): Spec {
     ...base,
     from: list.sender,
     list,
-    state: unread ? 'new' : 'done',
     unread,
     messages: [{ body: plain(sentences()) }],
   }
@@ -557,7 +556,10 @@ export function seedMail({ seed = 1, now, conversations = 600 }: SeedOptions): M
   })
 
   return {
-    accounts: ACCOUNTS.map((account) => ({ ...account })),
+    accounts: ACCOUNTS.map((account) => ({
+      ...account,
+      syncedAt: iso(present - (account.health === 'ok' ? 2 * MINUTE : 2 * DAY)),
+    })),
     conversations: built,
     senders: sendersOf(built, people, since),
     lists,

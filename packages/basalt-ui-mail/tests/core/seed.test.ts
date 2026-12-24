@@ -53,7 +53,7 @@ describe('coverage', () => {
     expect(has((item) => item.row.unread)).toBe(true)
     expect(has((item) => item.row.starred)).toBe(true)
     for (const { row } of all) {
-      expect(row.state === null).toBe(row.lane === 'records' || row.lane === 'noise')
+      expect(row.state === null).toBe(row.lane !== 'people')
       expect(row.snoozeUntil !== undefined).toBe(row.state === 'snoozed')
     }
   })

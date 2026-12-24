@@ -209,6 +209,26 @@ export function mailRoutes(options: MailRoutesOptions) {
         read(({ source, url }) => source.draft.get(param(url, 'id'))),
       )
       .get(
+        '/drafts',
+        { detail: doc('The unsent drafts'), response: answers(t.Array(s.SavedDraftSchema)) },
+        read(({ source }) => source.draft.list()),
+      )
+      .get(
+        '/contacts',
+        {
+          detail: doc('Addresses to write to'),
+          query: s.ContactsQuery,
+          response: answers(t.Array(s.AddressSchema)),
+        },
+        read(({ source, url }) => {
+          const limit = url.searchParams.get('limit')
+          return source.contacts(
+            url.searchParams.get('query') ?? '',
+            limit === null ? undefined : Number(limit),
+          )
+        }),
+      )
+      .get(
         '/sender',
         { detail: doc('One sender'), query: s.AddressQuery, response: answers(s.SenderSchema) },
         read(({ source, url }) => source.senders.get(param(url, 'address'))),

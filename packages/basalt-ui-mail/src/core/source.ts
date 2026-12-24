@@ -3,6 +3,7 @@
 
 import type {
   Action,
+  Address,
   AttachmentUpload,
   Conversation,
   ConversationRow,
@@ -45,13 +46,18 @@ export class MailError extends Error {
   }
 }
 
-/** 25 MB: what the attachments of one mail hold at most. */
-export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+/** 18 MB: what the attachments of one mail hold together at most, under 25 MB once encoded. */
+export const MAX_ATTACHMENT_BYTES = 18 * 1024 * 1024
 
 export const DEFAULT_LIMIT = 50
 export const MAX_LIMIT = 200
+export const DEFAULT_CONTACTS = 8
 
 export interface ListOptions {
+  /**
+   * A lane other than people leaves out what is archived, in the trash or spam, unless `query` is set; so do the
+   * lane and unread counts.
+   */
   lane?: Lane
   state?: State
   /** An account id; an unknown one matches nothing. */
@@ -99,6 +105,13 @@ export interface MailSource {
   list(options?: ListOptions): Promise<ConversationPage>
   conversation(id: string): Promise<Conversation>
 
+  /**
+   * Addresses to write to whose name or address contains `query` (a source may match only the start of a word),
+   * ignoring case; blank matches all. Those the owner wrote to come before the others, and none is an own address.
+   * `limit` is as in `ListOptions`, default 8.
+   */
+  contacts(query: string, limit?: number): Promise<Address[]>
+
   /** All or nothing: one unknown id is `not-found` and changes none. */
   act(ids: readonly string[], action: Action, key: string): Promise<Undoable>
   undo(token: string): Promise<void>
@@ -114,6 +127,8 @@ export interface MailSource {
     save(draft: Draft): Promise<SavedDraft>
     get(id: string): Promise<SavedDraft>
     discard(id: string): Promise<void>
+    /** The unsent drafts, the last changed first; one waiting in the outbox is not among them. */
+    list(): Promise<SavedDraft[]>
   }
   /** Both answer the changed draft, whose version has moved. */
   attachment: {

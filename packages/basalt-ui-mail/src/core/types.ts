@@ -8,6 +8,10 @@
 export const LANES = ['people', 'reading', 'records', 'noise'] as const
 export type Lane = (typeof LANES)[number]
 
+/** Where a conversation lies at the provider. */
+export const FOLDERS = ['inbox', 'archive', 'trash', 'spam'] as const
+export type Folder = (typeof FOLDERS)[number]
+
 export const STATES = ['new', 'todo', 'waiting', 'snoozed', 'done'] as const
 export type State = (typeof STATES)[number]
 
@@ -16,6 +20,8 @@ export interface MailAccount {
   address: string
   /** `reauth`: the owner must sign in again. `failing`: the last sync failed. `stale`: no sync for a while. */
   health: 'ok' | 'stale' | 'failing' | 'reauth'
+  /** When the last sync finished; null before the first. */
+  syncedAt: string | null
 }
 
 export interface Address {
@@ -51,7 +57,8 @@ export interface ConversationRow {
   /** When the latest message arrived or was sent. */
   at: string
   lane: Lane
-  /** Null in the lanes records and noise, which carry no state. */
+  folder: Folder
+  /** Set in the lane people; null in reading, records and noise, which carry no state. */
   state: State | null
   /** Set while `state` is snoozed. */
   snoozeUntil?: string
@@ -83,7 +90,7 @@ export interface Message {
   text: string
   /** Sanitised by the source, or null where the mail has only text. */
   html: string | null
-  /** Remote images the source left out of `html`. */
+  /** Remote images the source left out of `html`; 0 once the sender's images are allowed. */
   blockedImages: number
   /** Sent by the owner. */
   outgoing: boolean
@@ -150,6 +157,10 @@ export interface OutboxItem {
   status: 'queued' | 'sending' | 'sent' | 'unconfirmed' | 'failed' | 'cancelled'
   /** When it leaves; until then `undo` cancels it. */
   sendAt: string
+  /** The draft's recipients in To, and its subject. */
+  to: Address[]
+  subject: string
+  draftId: string
   /** The token for `MailSource.undo`. */
   undo: string
 }

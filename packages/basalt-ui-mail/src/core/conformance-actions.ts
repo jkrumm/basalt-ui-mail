@@ -1,9 +1,20 @@
 // The writing rules every MailSource keeps, as cases like those of conformance.ts. The harness's clock runs with the
 // real one. That `send` needs a session is each source's own test: no harness can lock a source.
 
-import { cases, check, conversation, equal, fails, mailbox, show } from './conformance-kit.js'
+import {
+  cases,
+  check,
+  conversation,
+  equal,
+  fails,
+  ids,
+  mailbox,
+  message,
+  show,
+} from './conformance-kit.js'
 import type { Body, ConformanceCase, ConformanceHarness } from './conformance-kit.js'
-import type { MailSource } from './source.js'
+import { MAX_ATTACHMENT_BYTES } from './source.js'
+import type { ListOptions, MailSource } from './source.js'
 import type { ConversationRow, Draft, Link, MailData } from './types.js'
 
 const HOUR = 3_600_000
@@ -71,7 +82,149 @@ function newSenders(): MailData {
   return data
 }
 
+/** `mailbox()` with a second first-time sender and a mail the owner wrote to the desk. */
+function contactsMailbox(): MailData {
+  const data = newSenders()
+  const sent = conversation('note', '2026-02-01T08:00:00.000Z', {
+    from: { name: 'Desk Lane', address: 'desk@example.org' },
+  })
+  sent.messages = [
+    message('note-1', sent.row, {
+      from: { name: null, address: 'ROBIN@example.net' },
+      to: [sent.row.from, { name: 'Robin Vale', address: 'robin@example.com' }],
+      outgoing: true,
+    }),
+  ]
+  data.conversations.push(sent)
+  return data
+}
+
 const CASES: [name: string, body: Body, data?: () => MailData][] = [
+  [
+    'state-people-only',
+    async ({ source }) => {
+      const stateless = async (what: string): Promise<void> => {
+        for (const found of (await source.list()).items) {
+          equal(found.state === null, found.lane !== 'people', `${what}: ${found.id}`)
+        }
+      }
+      await stateless('as given')
+      await source.act(['digest'], { type: 'state', state: 'todo' }, newKey())
+      await source.classify(['offer'], { lane: 'reading' }, newKey())
+      await source.classify(['digest'], { lane: 'people' }, newKey())
+      await stateless('after writes')
+      equal(await states(source, 'offer', 'digest'), [null, 'new'], 'moved between lanes')
+    },
+  ],
+  [
+    'folders',
+    async ({ source }) => {
+      const listed = async (options: ListOptions): Promise<string[]> =>
+        ids(await source.list(options))
+      const folderOf = async (id: string): Promise<string> => (await row(source, id)).folder
+      for (const type of ['archive', 'trash', 'spam'] as const) {
+        const before = (await source.list()).counts
+        const { undo } = await source.act(['digest'], { type }, newKey())
+        equal(await folderOf('digest'), type, type)
+        equal(await listed({ lane: 'reading' }), [], `${type}: left the lane`)
+        equal(await listed({ lane: 'reading', query: ' ' }), [], `${type}: a blank query`)
+        equal(await listed({ lane: 'reading', query: 'digest' }), ['digest'], `${type}: searched`)
+        check((await listed({})).includes('digest'), `${type}: gone from the list of all lanes`)
+        const { counts } = await source.list()
+        equal([counts.lanes.reading, counts.unread.reading], [0, 0], `${type}: counts`)
+        await source.undo(undo)
+        equal(await listed({ lane: 'reading' }), ['digest'], `undo of ${type}`)
+        equal((await source.list()).counts, before, `counts after the undo of ${type}`)
+      }
+      await source.act(['receipt'], { type: 'archive' }, newKey())
+      await source.act(['receipt'], { type: 'inbox' }, newKey())
+      equal(await listed({ lane: 'records' }), ['receipt'], 'back in the inbox')
+      await source.act(['offer'], { type: 'trash' }, newKey())
+      check(
+        (await listed({ lane: 'people' })).includes('offer'),
+        'people keeps what left the inbox',
+      )
+      await source.act(['hello'], { type: 'state', state: 'done' }, newKey())
+      equal(await folderOf('hello'), 'archive', 'done archives')
+      await source.act(['hello'], { type: 'state', state: 'todo' }, newKey())
+      equal(await folderOf('hello'), 'inbox', 'open again')
+    },
+  ],
+  [
+    'draft-list',
+    async ({ source, advance }) => {
+      const list = async (): Promise<string[]> => (await source.draft.list()).map(({ id }) => id)
+      equal(await list(), [], 'none yet')
+      const first = await source.draft.save(reply())
+      const second = await source.draft.save(reply({ subject: 'Second' }))
+      equal(await list(), [second.id, first.id], 'newest first')
+      const changed = await source.draft.save({ ...first, text: 'Friday works.' })
+      equal(await source.draft.list(), [changed, second], 'the last changed first')
+      const item = await source.send(second.id, second.version, newKey())
+      equal(await list(), [first.id], 'one waits in the outbox')
+      await source.undo(item.undo)
+      equal(await list(), [first.id, second.id], 'cancelled')
+      await source.send(second.id, second.version, newKey())
+      await advance(20_000)
+      await source.draft.discard(first.id)
+      equal(await list(), [], 'sent and discarded')
+    },
+  ],
+  [
+    'contacts',
+    async ({ source }) => {
+      const found = async (query: string, limit?: number): Promise<string[]> =>
+        (await source.contacts(query, limit)).map(({ address }) => address)
+      const all = await found('')
+      equal(all.slice(0, 2), ['kim@example.org', 'desk@example.org'], 'written to, newest first')
+      equal(all.slice(2).toSorted(), ['noor@example.net', 'sol@example.org'], 'then the others')
+      equal(await found('NOO'), ['noor@example.net'], 'by name or address')
+      equal(await found('robin'), [], 'never an own address')
+      equal(await found('', 1), ['kim@example.org'], 'limit')
+      equal(
+        await source.contacts('kim'),
+        [{ name: 'Kim Harbour', address: 'kim@example.org' }],
+        'name',
+      )
+      await fails(() => source.contacts('', 0), 'invalid', 'a limit of 0')
+    },
+    contactsMailbox,
+  ],
+  [
+    'contacts-eight',
+    async ({ source }) => {
+      equal((await source.contacts('')).length, 8, 'eight by default')
+      equal((await source.contacts('', 20)).length, 12, 'all')
+    },
+    () => {
+      const data = mailbox()
+      for (let n = 0; n < 10; n += 1) {
+        const from = { name: null, address: `extra${n}@example.org` }
+        data.conversations.push(conversation(`extra${n}`, '2026-02-01T08:00:00.000Z', { from }))
+      }
+      return data
+    },
+  ],
+  [
+    'outbox-item',
+    async ({ source }) => {
+      const draft = await source.draft.save(reply())
+      const item = await source.send(draft.id, draft.version, newKey())
+      equal([item.to, item.subject, item.draftId], [draft.to, draft.subject, draft.id], 'send')
+      equal(await source.outbox(), [item], 'outbox')
+    },
+  ],
+  [
+    'images',
+    async ({ source }) => {
+      const blocked = async (): Promise<number[]> =>
+        (await source.conversation('offer')).messages.map((found) => found.blockedImages)
+      await source.senders.set('kim@example.org', { images: true })
+      equal(await blocked(), [0, 0], 'allowed')
+      await source.senders.set('kim@example.org', { images: false })
+      equal(await blocked(), [0, 2], 'blocked again')
+    },
+  ],
   ['archive-undo', putAway('archive')],
   [
     'done-archives',
@@ -234,7 +387,7 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
       equal((await source.lists.follow('digest.example.org', false)).followed, false, 'unfollow')
       equal(await place(), ['noise', null], 'unfollowed')
       await source.lists.follow('digest.example.org', true)
-      equal(await place(), ['reading', 'new'], 'followed')
+      equal(await place(), ['reading', null], 'followed')
       equal(
         (await source.lists.get()).map((list) => [list.id, list.followed]),
         [['digest.example.org', true]],
@@ -281,14 +434,21 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
         [['plan.txt', 'text/plain', 3]],
         'add',
       )
+      // The limit holds for all files of a mail together, and `file` already holds 3 bytes of it.
       await fails(
         () =>
           source.attachment.add(draft.id, {
             ...file,
-            bytes: new Uint8Array(25 * 1024 * 1024 + 1),
+            bytes: new Uint8Array(MAX_ATTACHMENT_BYTES - 2),
           }),
         'invalid',
-        'over 25 MB',
+        'over 18 MB together',
+      )
+      const huge = { ...added.attachments[0]!, id: 'huge', size: MAX_ATTACHMENT_BYTES + 1 }
+      await fails(
+        () => source.draft.save({ ...added, attachments: [huge] }),
+        'invalid',
+        'a saved draft over 18 MB',
       )
       const removed = await source.attachment.remove(draft.id, added.attachments[0]?.id ?? '')
       equal(removed.attachments, [], 'remove')
@@ -323,7 +483,7 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
   ],
 ]
 
-/** The 19 writing cases; `make` gives a fresh source holding `data` per case. */
+/** The writing cases; `make` gives a fresh source holding `data` per case. */
 export function mailActionsConformance(
   make: (data: MailData) => ConformanceHarness | Promise<ConformanceHarness>,
 ): ConformanceCase[] {

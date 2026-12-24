@@ -15,7 +15,7 @@ const cases = mailActionsConformance((data) => {
 for (const c of cases) test(c.name, c.run)
 
 const EMPTY: MailData = {
-  accounts: [{ id: 'work', address: 'robin@example.com', health: 'ok' }],
+  accounts: [{ id: 'work', address: 'robin@example.com', health: 'ok', syncedAt: null }],
   conversations: [],
   senders: [],
   lists: [],

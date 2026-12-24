@@ -3,9 +3,10 @@
 
 import { t } from 'elysia'
 import type { Static } from 'typebox'
-import { LANES, STATES } from '../core/index.js'
+import { FOLDERS, LANES, STATES } from '../core/index.js'
 import type {
   Action,
+  Address,
   Attachment,
   Conversation,
   ConversationPage,
@@ -41,9 +42,10 @@ export const AccountSchema = t.Object({
   id: text(),
   address: text(),
   health: literals(['ok', 'stale', 'failing', 'reauth']),
+  syncedAt: nullable(text()),
 })
 
-const AddressSchema = t.Object({ name: nullable(text()), address: text() })
+export const AddressSchema = t.Object({ name: nullable(text()), address: text() })
 
 export const InsightSchema = t.Object({
   ask: nullable(text()),
@@ -64,6 +66,7 @@ export const RowSchema = t.Object({
   hasAttachments: t.Boolean(),
   at: text(),
   lane: Lane,
+  folder: literals(FOLDERS),
   state: t.Union([State, t.Null()]),
   snoozeUntil: t.Optional(text()),
   setBy: literals(['rule', 'model', 'owner', 'provider']),
@@ -140,6 +143,9 @@ export const OutboxSchema = t.Object({
   id: text(),
   status: literals(['queued', 'sending', 'sent', 'unconfirmed', 'failed', 'cancelled']),
   sendAt: text(),
+  to: t.Array(AddressSchema),
+  subject: text(),
+  draftId: text(),
   undo: text(),
 })
 
@@ -197,6 +203,7 @@ export const ListQuery = t.Object({
 export const IdQuery = Id
 export const AddressQuery = t.Object({ address: text() })
 export const SendersQuery = t.Object({ undecided: t.Optional(text()) })
+export const ContactsQuery = t.Object({ query: t.Optional(text()), limit: t.Optional(text()) })
 export const UploadQuery = t.Object({ draftId: text(), name: text(), type: text() })
 
 export const ActBody = t.Object({ ids: t.Array(text()), action: ActionSchema, key: text() })
@@ -236,6 +243,7 @@ type All<T extends true[]> = T
 export type SchemasMirrorTypes = All<
   [
     Mirrors<Static<typeof AccountSchema>, MailAccount>,
+    Mirrors<Static<typeof AddressSchema>, Address>,
     Mirrors<Static<typeof InsightSchema>, Insight>,
     Mirrors<Static<typeof RowSchema>, ConversationRow>,
     Mirrors<Static<typeof AttachmentSchema>, Attachment>,

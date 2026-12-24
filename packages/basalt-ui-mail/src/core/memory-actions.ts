@@ -1,10 +1,11 @@
 // The write rules of the memory source. Nothing runs by itself: what has come due (a snooze, a queued send) is
 // applied at the start of the next call.
 
-import { MAX_ATTACHMENT_BYTES, MailError } from './source.js'
+import { DEFAULT_CONTACTS, MAX_ATTACHMENT_BYTES, MAX_LIMIT, MailError } from './source.js'
 import type { MailChange, MailSource } from './source.js'
 import type {
   Action,
+  Address,
   Conversation,
   ConversationRow,
   Lane,
@@ -61,11 +62,30 @@ export const { structuredClone: clone } = globalThis as unknown as {
 }
 
 /** The fields of a row an undo puts back: the verdict, and the flags. */
-const DECISION = ['lane', 'state', 'setBy', 'snoozeUntil'] as const
+const DECISION = ['lane', 'folder', 'state', 'setBy', 'snoozeUntil'] as const
 const FLAGS = ['unread', 'starred'] as const
 
 function hasState(lane: Lane): boolean {
-  return lane === 'people' || lane === 'reading'
+  return lane === 'people'
+}
+
+export function pageSize(limit: number): number {
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new MailError('invalid', `a limit is a whole number from 1, not ${limit}`)
+  }
+  return Math.min(limit, MAX_LIMIT)
+}
+
+/** Done archives what is in the inbox, any other state brings the conversation back to it. */
+function follow(row: ConversationRow, state: State): void {
+  if (state !== 'done') row.folder = 'inbox'
+  else if (row.folder === 'inbox') row.folder = 'archive'
+}
+
+function checkSize(bytes: number): void {
+  if (bytes > MAX_ATTACHMENT_BYTES) {
+    throw new MailError('invalid', 'the attachments of a mail hold at most 18 MB together')
+  }
 }
 
 /** Sets the state where the lane carries one; a snooze ends with any other state. */
@@ -146,6 +166,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
         hasAttachments: false,
         at: message.at,
         lane,
+        folder: 'inbox',
         state: hasState(lane) ? 'new' : null,
         setBy: 'rule',
         insight: null,
@@ -267,10 +288,18 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
     switch (action.type) {
       case 'archive':
       case 'trash':
-      case 'spam':
-        return (row) => decide(row, 'done')
+      case 'spam': {
+        const { type } = action
+        return (row) => {
+          row.folder = type
+          decide(row, 'done')
+        }
+      }
       case 'inbox':
-        return (row) => decide(row, 'new')
+        return (row) => {
+          row.folder = 'inbox'
+          decide(row, 'new')
+        }
       case 'read':
       case 'unread':
         return (row) => {
@@ -285,7 +314,11 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
         if (action.state === 'snoozed') {
           throw new MailError('invalid', 'snoozing needs a time: use the snooze action')
         }
-        return (row) => decide(row, action.state)
+        return (row) => {
+          if (row.state === null) return
+          decide(row, action.state)
+          follow(row, action.state)
+        }
       case 'snooze': {
         const until = Date.parse(action.until)
         if (Number.isNaN(until) || until <= now()) {
@@ -294,6 +327,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
         return (row) => {
           if (row.state === null) return
           if (row.state !== 'snoozed') before.set(row.id, row.state)
+          row.folder = 'inbox'
           row.state = 'snoozed'
           row.snoozeUntil = new Date(until).toISOString()
           row.setBy = 'owner'
@@ -325,10 +359,11 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
     return clone(draft)
   }
 
+  const queuedDrafts = (): Set<string> =>
+    new Set(outbox.filter(({ item }) => item.status === 'queued').map(({ draft }) => draft.id))
+
   const draftId = (conversation: Conversation): string | null => {
-    const queued = new Set(
-      outbox.filter(({ item }) => item.status === 'queued').map(({ draft }) => draft.id),
-    )
+    const queued = queuedDrafts()
     const newest = [...drafts.values()].findLast(
       (draft) => draft.conversationId === conversation.row.id && !queued.has(draft.id),
     )
@@ -351,7 +386,45 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
     return times.length === 0 ? 0 : times.reduce((a, b) => Math.min(a, b))
   }
 
+  /** Whom the owner wrote to, then who wrote in the lane people; in each group the latest first. */
+  const addresses = (): Address[] => {
+    const own = new Set(data.accounts.map((account) => account.address.toLowerCase()))
+    const written: [at: number, Address][] = []
+    const others: [at: number, Address][] = []
+    for (const { row, messages } of data.conversations) {
+      for (const message of messages) {
+        const at = Date.parse(message.at)
+        if (message.outgoing) {
+          for (const to of [...message.to, ...message.cc]) written.push([at, to])
+        } else if (row.lane === 'people') {
+          others.push([at, message.from])
+        }
+      }
+    }
+    const found = new Map<string, Address>()
+    for (const group of [written, others]) {
+      for (const [, { name, address }] of group.toSorted(([a], [b]) => b - a)) {
+        const id = address.toLowerCase()
+        if (own.has(id)) continue
+        const known = found.get(id)
+        if (known === undefined) found.set(id, { name, address })
+        else known.name ??= name
+      }
+    }
+    return [...found.values()]
+  }
+
   const writes: Writes = {
+    contacts: async (query, limit = DEFAULT_CONTACTS) => {
+      const size = pageSize(limit)
+      const wanted = query.trim().toLowerCase()
+      return addresses()
+        .filter(({ name, address }) =>
+          [name ?? '', address].some((part) => part.toLowerCase().includes(wanted)),
+        )
+        .slice(0, size)
+    },
+
     act: async (ids, action, key) => once(`act:${key}`, () => change(ids, applier(action))),
 
     classify: async (ids, { lane, state }, key) =>
@@ -365,6 +438,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
         const apply = (row: ConversationRow): void => {
           row.lane = lane ?? row.lane
           setState(row, state ?? row.state)
+          if (state !== undefined && row.state !== null) follow(row, row.state)
           row.setBy = 'owner'
         }
         return change(ids, apply, true)
@@ -383,6 +457,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
           throw new MailError('conflict', `draft ${old.id} is at version ${old.version}`)
         }
         if (draft.conversationId !== null) find(draft.conversationId)
+        checkSize(draft.attachments.reduce((sum, item) => sum + item.size, 0))
         return keep({
           ...clone(draft),
           id: old?.id ?? nextId('draft'),
@@ -395,15 +470,17 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
         drafts.delete(id)
         report(conversationId === null ? null : [conversationId])
       },
+      list: async () => {
+        const queued = queuedDrafts()
+        return clone([...drafts.values()].filter((draft) => !queued.has(draft.id)).toReversed())
+      },
     },
 
     attachment: {
       add: async (id, { name, type, bytes }) => {
         const draft = editable(id)
         const size = draft.attachments.reduce((sum, item) => sum + item.size, bytes.byteLength)
-        if (size > MAX_ATTACHMENT_BYTES) {
-          throw new MailError('invalid', 'the attachments of a mail hold at most 25 MB')
-        }
+        checkSize(size)
         const added = { id: nextId('attachment'), name, type, size: bytes.byteLength, href: null }
         return keep({
           ...draft,
@@ -435,6 +512,9 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
           id: nextId('outbox'),
           status: 'queued',
           sendAt: new Date(now() + SEND_DELAY).toISOString(),
+          to: clone(draft.to),
+          subject: draft.subject,
+          draftId: id,
           undo: token(() => {
             if (queued.status === 'cancelled') return
             if (queued.status !== 'queued') {
@@ -447,7 +527,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
         outbox.push({ item: queued, draft: clone(draft) })
         report(draft.conversationId === null ? null : [draft.conversationId])
         // A repeat answers this first result, whatever became of the item.
-        return { ...queued }
+        return clone(queued)
       })
       return clone(item)
     },
@@ -534,6 +614,8 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
       const previous = known === undefined ? null : row.state
       append(conversation, mail)
       decided.delete(conversationId)
+      // New mail brings a conversation back to the inbox, unless it is spam.
+      if (!mail.outgoing && row.folder !== 'spam') row.folder = 'inbox'
       // The owner's lane holds.
       if (row.setBy !== 'owner') row.lane = lane
       if (mail.outgoing) {

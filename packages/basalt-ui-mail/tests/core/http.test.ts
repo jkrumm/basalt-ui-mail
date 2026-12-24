@@ -5,6 +5,7 @@ import {
   mailActionsConformance,
   MailError,
   mailSourceConformance,
+  MAX_ATTACHMENT_BYTES,
 } from '../../src/core/index.ts'
 import type { Draft, MailChange, MailData, MemorySourceOptions } from '../../src/core/index.ts'
 import { mailRoutes } from '../../src/elysia/index.ts'
@@ -144,7 +145,7 @@ describe('the wire', () => {
     expect((await failure(source.accounts())).code).toBe('unavailable')
   })
 
-  test('an attachment arrives byte for byte, and 413 above 25 MB', async () => {
+  test('an attachment arrives byte for byte, and 413 above 18 MB', async () => {
     let received: Uint8Array | undefined
     const { memory, fetch, source } = serve()
     const add = memory.attachment.add
@@ -166,7 +167,7 @@ describe('the wire', () => {
     const big = await fetch(`${BASE}/attachment?draftId=${draft.id}&name=big&type=a/b`, {
       method: 'POST',
       headers: { 'content-type': 'application/octet-stream' },
-      body: new Uint8Array(25 * 1024 * 1024 + 1),
+      body: new Uint8Array(MAX_ATTACHMENT_BYTES + 1),
     })
     expect(big.status).toBe(413)
   })

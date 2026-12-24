@@ -160,6 +160,7 @@ export function createHttpMailSource(options: HttpMailSourceOptions): MailSource
     accounts: () => get('/accounts'),
     list: (filter = {}) => get('/conversations', filter),
     conversation: (id) => get('/conversation', { id }),
+    contacts: (query, limit) => get('/contacts', { query, limit }),
 
     act: (ids, action, key) =>
       wrote(answer(call('POST', '/act', { ids, action, key })), () => [...ids]),
@@ -173,6 +174,7 @@ export function createHttpMailSource(options: HttpMailSourceOptions): MailSource
     draft: {
       save: (draft) => wrote(answer(call('PUT', '/draft', draft)), draftIds),
       get: (id) => get('/draft', { id }),
+      list: () => get('/drafts'),
       discard: async (id) => {
         await call('DELETE', '/draft', { id })
         report(null)
