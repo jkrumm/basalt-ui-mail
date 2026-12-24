@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: A search syntax for mail: from:, to:, subject:, has:attachment, is:unread, is:starred, before: and after: dates, quoted phrases and a leading minus to negate. parseQuery and formatQuery are exported, and the memory source applies the same rule.
+time: 2026-12-24T10:00:00.000000+01:00
