@@ -19,6 +19,8 @@ export interface MailRoutesOptions {
   prefix?: string
   /** How often `/watch` sends a comment line; default 5000. */
   heartbeatMs?: number
+  /** Abort it at shutdown: every open `/watch` stream ends, and a later one ends at once. */
+  drainSignal?: AbortSignal
 }
 
 const STATUS_OF: Record<MailErrorCode, number> = {
@@ -264,7 +266,7 @@ export function mailRoutes(options: MailRoutesOptions) {
         },
         serve(async ({ source, request }) =>
           eventStream({
-            signal: request.signal,
+            signals: options.drainSignal ? [request.signal, options.drainSignal] : [request.signal],
             heartbeatMs,
             // Subscribed before `ready` goes out, so no change after `ready` is missed.
             start: (send) => {

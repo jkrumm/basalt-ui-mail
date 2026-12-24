@@ -1,10 +1,10 @@
 // A server-sent event stream: the headers a proxy needs to pass it through unbuffered, a comment line every
-// `heartbeatMs` so an idle connection is not closed (Bun closes one after 10 s), and one cleanup on the request's
-// abort or the reader's cancel.
+// `heartbeatMs` so an idle connection is not closed (Bun closes one after 10 s), and one cleanup on the first
+// abort of a signal or the reader's cancel.
 
 export interface EventStreamOptions {
-  /** The request's signal: the stream ends when it aborts. */
-  signal: AbortSignal
+  /** The stream ends when any of these aborts. */
+  signals: AbortSignal[]
   /** A comment line this often; 0 turns it off. */
   heartbeatMs: number
   /** Called once with `send`; returns the cleanup, run once when the stream ends. */
@@ -21,7 +21,8 @@ export function eventStream(options: EventStreamOptions): Response {
   const finish = (): void => {
     if (closed) return
     closed = true
-    options.signal.removeEventListener('abort', finish)
+    // A host's signal outlives the stream, so the listener goes with it.
+    for (const signal of options.signals) signal.removeEventListener('abort', finish)
     clearInterval(timer)
     cleanup?.()
     try {
@@ -38,8 +39,8 @@ export function eventStream(options: EventStreamOptions): Response {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       output = controller
-      if (options.signal.aborted) return finish()
-      options.signal.addEventListener('abort', finish, { once: true })
+      if (options.signals.some((signal) => signal.aborted)) return finish()
+      for (const signal of options.signals) signal.addEventListener('abort', finish, { once: true })
       // JSON holds no line break, so one data line is the whole frame.
       cleanup = options.start((event, data) =>
         write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),

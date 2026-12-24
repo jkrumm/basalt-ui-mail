@@ -1,3 +1,3 @@
-# The server side first
+# A conversation list, and a clean shutdown
 
-You can now build the server side of a mail client against Basalt Mail, with its mail types and `MailSource` contract, search query parser, HTTP client and Elysia routes. The React UI is not included yet.
+`ConversationList`, the first React part in `basalt-ui-mail/react`, has rows showing who, what each mail asks, and Done and Snooze actions. For clean server shutdown, pass `mailRoutes` a `drainSignal` to end every open `/watch` stream.

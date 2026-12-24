@@ -191,6 +191,18 @@ describe('the wire', () => {
     expect(await seen).toEqual([{ ids: [id] }])
   })
 
+  test('the drain signal ends every open watch stream, and a later one at once', async () => {
+    const drain = new AbortController()
+    const { fetch } = serve({ drainSignal: drain.signal, heartbeatMs: 0 })
+    const open = [await fetch(`${BASE}/watch`), await fetch(`${BASE}/watch`)]
+    const bodies = Promise.all(open.map((response) => response.text()))
+
+    drain.abort()
+
+    for (const body of await bodies) expect(body).toContain('event: ready')
+    expect(await (await fetch(`${BASE}/watch`)).text()).toBe('')
+  })
+
   test('a lost stream reconnects and reports once', async () => {
     const { fetch } = serve()
     let attempts = 0

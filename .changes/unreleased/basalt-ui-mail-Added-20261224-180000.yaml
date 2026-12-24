@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: '`mailRoutes` takes an optional `drainSignal`: abort it when the host shuts down and every open `/watch` stream ends, so a deploy no longer waits for connected watchers.'
+time: 2026-12-24T18:00:00.000000+01:00
