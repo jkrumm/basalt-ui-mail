@@ -1,0 +1,14 @@
+{
+  "name": "spike-html",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "measure": "bun measure.ts"
+  },
+  "dependencies": {
+    "playwright": "1.66.1",
+    "postcss": "8.5.35",
+    "sanitize-html": "2.19.0",
+    "xss": "1.0.17"
+  }
+}
