@@ -1,0 +1,23 @@
+title: "The mail client reconnects when its event stream goes silent"
+kind: bug
+prio: 20
+paths:
+  - "packages/basalt-ui-mail/src/http/sse-client.ts"
+  - "packages/basalt-ui-mail/src/http/client.ts"
+  - "packages/basalt-ui-mail/src/core/conformance-actions.ts"
+  - "packages/basalt-ui-mail/tests/core/http.test.ts"
+facts:
+  why: |-
+    The server writes a heartbeat every 5 s, but the client drops comments and has no idle limit. A connection that dies without closing leaves the read pending: no reconnect, and the list stays old without a sign. Read from the code, not reproduced. No app calls the client yet, so it can go out before the first one mounts it. No test fails either if the function that watch returns does nothing.
+  what: |-
+    Read at 3b18ab2. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
+    packages/basalt-ui-mail/src/http/sse-client.ts:43-75 (no limit before the answer or between chunks), packages/basalt-ui-mail/src/http/client.ts:132-165 (the reconnect loop) and :228 (the last unsubscribe); packages/basalt-ui-mail/src/elysia/sse.ts:48-50 (the heartbeat).
+    packages/basalt-ui-mail/src/core/conformance-actions.ts:57-70 and packages/basalt-ui-mail/tests/core/http.test.ts:71 (watch is never checked after a stop).
+  change: |-
+    Add an idle limit to the client: an option, 30 s by default, 0 turns it off. It covers the wait for the answer and starts again on every chunk, comments included. When it ends, the existing loop reconnects. Add a conformance case: of two watchers one stops, twice, and only the other hears the next change. Add a test that only the last unsubscribe aborts the request.
+  acceptance: |-
+    Tests: a body that never yields leads to a second connection and one report(null) after its ready; a stream with heartbeats alone stays open past the limit; 0 never reconnects. The option's text says a host with heartbeats off or slower than the limit must change it. make check passes, with a changie fragment.
+  decided: |-
+    30 s, six missed heartbeats: the sweep's. No use of basalt-ui's channel, because src/http stays free of basalt-ui.
+  not: |-
+    Frames, backoff and "only ready resets the backoff" stay. src/core/conformance.ts stays read-only.
