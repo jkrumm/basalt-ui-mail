@@ -61,8 +61,9 @@ export const { structuredClone: clone } = globalThis as unknown as {
   structuredClone: <T>(value: T) => T
 }
 
-/** The fields of a row a write may change and its undo puts back. */
-const UNDOABLE = ['lane', 'state', 'setBy', 'unread', 'starred', 'snoozeUntil'] as const
+/** The fields of a row an undo puts back: the verdict, and the flags. */
+const DECISION = ['lane', 'state', 'setBy', 'snoozeUntil'] as const
+const FLAGS = ['unread', 'starred'] as const
 
 function hasState(lane: Lane): boolean {
   return lane === 'people' || lane === 'reading'
@@ -86,6 +87,8 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
   const listeners = new Set<{ onChange: (change: MailChange) => void }>()
   /** The state a snoozed conversation returns to. */
   const before = new Map<string, State>()
+  /** Which write last decided a conversation's lane and state. */
+  const decided = new Map<string, number>()
   /** The answer of each keyed write. */
   const answers = new Map<string, unknown>()
   const undos = new Map<string, () => void>()
@@ -176,6 +179,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
       start(nextId('conversation'), draft.accountId, draft.subject, message, 'people')
     append(conversation, message)
     setState(conversation.row, replyState(draft.text))
+    decided.delete(conversation.row.id)
     return conversation.row.id
   }
 
@@ -210,22 +214,36 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
     return id
   }
 
-  /** Changes every named row or none, and answers an undo that puts back only what changed. */
+  /** Changes every named row or none, and answers an undo of what no later write has changed since. */
   const change = (
     ids: readonly string[],
     apply: (row: ConversationRow) => void,
+    verdict = false,
   ): { undo: string } => {
     const rows = [...new Set(ids)].map((id) => find(id).row)
     const restores = rows.map((row) => {
       const old = { ...row }
       const oldBefore = before.get(row.id)
+      const oldStamp = decided.get(row.id)
       apply(row)
-      const touched = UNDOABLE.filter((field) => old[field] !== row[field])
+      const next = { ...row }
+      const stamp =
+        verdict || DECISION.some((field) => old[field] !== next[field]) ? ++serial : undefined
+      if (stamp !== undefined) decided.set(row.id, stamp)
+
+      const restore = (field: (typeof DECISION)[number] | (typeof FLAGS)[number]): void => {
+        if (old[field] === undefined) delete row[field]
+        else Object.assign(row, { [field]: old[field] })
+      }
       return (): void => {
-        for (const field of touched) {
-          if (old[field] === undefined) delete row[field]
-          else Object.assign(row, { [field]: old[field] })
+        for (const field of FLAGS) {
+          if (old[field] !== next[field] && row[field] === next[field]) restore(field)
         }
+        // Lane, state and who decided them are one verdict: a later one stands.
+        if (stamp === undefined || decided.get(row.id) !== stamp) return
+        for (const field of DECISION) restore(field)
+        if (oldStamp === undefined) decided.delete(row.id)
+        else decided.set(row.id, oldStamp)
         if (oldBefore !== undefined) before.set(row.id, oldBefore)
       }
     })
@@ -345,11 +363,12 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
         if (state === 'snoozed') {
           throw new MailError('invalid', 'snoozing needs a time: use the snooze action')
         }
-        return change(ids, (row) => {
+        const apply = (row: ConversationRow): void => {
           row.lane = lane ?? row.lane
           setState(row, state ?? row.state)
           row.setBy = 'owner'
-        })
+        }
+        return change(ids, apply, true)
       }),
 
     undo: async (id) => {
@@ -428,7 +447,8 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
         }
         outbox.push({ item: queued, draft: clone(draft) })
         report(draft.conversationId === null ? null : [draft.conversationId])
-        return queued
+        // A repeat answers this first result, whatever became of the item.
+        return { ...queued }
       })
       return clone(item)
     },
@@ -467,6 +487,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
             if (!conversationIds.includes(row.id)) continue
             row.lane = followed ? 'reading' : 'noise'
             setState(row, row.state)
+            decided.delete(row.id)
           }
           report(conversationIds)
         }
@@ -513,6 +534,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
       const { row } = conversation
       const previous = known === undefined ? null : row.state
       append(conversation, mail)
+      decided.delete(conversationId)
       // The owner's lane holds.
       if (row.setBy !== 'owner') row.lane = lane
       if (mail.outgoing) {

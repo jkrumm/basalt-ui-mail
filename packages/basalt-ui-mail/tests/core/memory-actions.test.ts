@@ -64,6 +64,39 @@ test('session-required: a locked source sends nothing', async () => {
   expect(await source.outbox()).toEqual([])
 })
 
+describe('an undo leaves what a later write decided', () => {
+  const later = {
+    'a verdict': (source: ReturnType<typeof createMemorySource>) =>
+      source.classify(['thread'], { lane: 'records' }, 'verdict'),
+    'an arriving mail': async (source: ReturnType<typeof createMemorySource>) =>
+      source.deliver(mail('2'), { lane: 'records', state: null }),
+  }
+  for (const [name, write] of Object.entries(later)) {
+    test(name, async () => {
+      const source = createMemorySource({ data: EMPTY })
+      source.deliver(mail('1'), TRIAGE)
+      const { undo } = await source.act(['thread'], { type: 'archive' }, 'k')
+      await write(source)
+      const decided = (await source.conversation('thread')).row
+      await source.undo(undo)
+
+      expect((await source.conversation('thread')).row).toEqual(decided)
+    })
+  }
+
+  test('and acts undone newest first all come back', async () => {
+    const source = createMemorySource({ data: EMPTY })
+    source.deliver(mail('1'), TRIAGE)
+    const old = (await source.conversation('thread')).row
+    const first = await source.act(['thread'], { type: 'state', state: 'todo' }, '1')
+    const second = await source.act(['thread'], { type: 'archive' }, '2')
+    await source.undo(second.undo)
+    await source.undo(first.undo)
+
+    expect((await source.conversation('thread')).row).toEqual(old)
+  })
+})
+
 describe('deliver', () => {
   test('starts a conversation and a new sender, once per message', async () => {
     const source = createMemorySource({ data: EMPTY })
