@@ -18,8 +18,18 @@ const CHANGIE = resolve(import.meta.dir, '..', 'node_modules', 'changie', 'npm',
 
 export type Pending = { fragments: string[]; lead: string | null }
 
-function projectOf(fragment: string): unknown {
-  const parsed: unknown = Bun.YAML.parse(fragment)
+/** One fragment's YAML; a parse error names the file, which Bun's own message does not. */
+export function parseFragment(path: string, text: string): unknown {
+  try {
+    return Bun.YAML.parse(text)
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error)
+    throw new Error(`${path} is not valid YAML: ${why}`, { cause: error })
+  }
+}
+
+function projectOf(path: string, fragment: string): unknown {
+  const parsed = parseFragment(path, fragment)
   return typeof parsed === 'object' && parsed !== null && 'project' in parsed
     ? parsed.project
     : undefined
@@ -45,7 +55,8 @@ export function pending(repo: string, name: string, sha: string, since: string |
   const leadPath = `${UNRELEASED}/${name}.lead.md`
   return {
     fragments: changed('A').filter(
-      (path) => path.endsWith('.yaml') && projectOf(git(repo, ['show', `${sha}:${path}`])) === name,
+      (path) =>
+        path.endsWith('.yaml') && projectOf(path, git(repo, ['show', `${sha}:${path}`])) === name,
     ),
     // A lead is rewritten in place for the next release, so a changed one counts too.
     lead: changed('AM').includes(leadPath) ? leadPath : null,
