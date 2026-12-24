@@ -1,7 +1,7 @@
 {
   "format": 1,
   "profile": "parts",
-  "version": "3.52.0",
+  "version": "3.54.0",
   "roots": {
     "packages/basalt-ui-mail/src": "parts"
   },
@@ -9,7 +9,7 @@
   "managed": {
     ".claude/agents/basalt-design-reviewer.md": "15c371719df646c241e1cde44c55cd7be85d75b2d51bfe9c9055ce87c4a4ff52",
     ".claude/rules/basalt-charts.md": "f3d5e5110afdbd596544716f9560272c08f9a8a8dc1b89f4fd8fda8e36402b34",
-    ".claude/rules/basalt-page.md": "d59de58ea5edeba4bd5801e637556921b00bb1c1ee6469e089e307130ca3d362",
+    ".claude/rules/basalt-page.md": "a1b7c00642258a2c9c08214625bb1f29902f6fd6084db59087e563c3c5f8a896",
     ".claude/rules/basalt-state.md": "1ac7ee8bf32c4dad5575c63bbbc93cf973e7120168377f50ea5f0d524871234f",
     ".claude/rules/basalt-tokens.md": "d4c92579097b30f9115ec5b6a5cdeab669dc182683cd42d389142d8725d0db8e",
     ".claude/rules/basalt-ui.md": "8485a7a5b8f78c709604958daf4c88d764e0e650e79d4058bba209d3f955d5d1",

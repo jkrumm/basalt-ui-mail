@@ -47,7 +47,7 @@ published and npm still serves the previous version: do not release again. Nobod
   `scripts/npm-bootstrap.sh` set that up once.
 - A red `publish.yml` leaves a tag npm lacks: `make release` publishes it again while no newer releasing commit exists.
 
-<!-- basalt:begin 3.52.0 -->
+<!-- basalt:begin 3.54.0 -->
 
 ## basalt-ui (managed — do not hand-edit)
 
