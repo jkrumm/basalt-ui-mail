@@ -87,6 +87,8 @@ describe('parseQuery', () => {
     expect(parseQuery('before:2026-02-30').terms).toEqual([term('text', 'before:2026-02-30')])
     expect(parseQuery('after:soon').terms).toEqual([term('text', 'after:soon')])
     expect(parseQuery('from:').terms).toEqual([term('text', 'from:')])
+    expect(parseQuery('is:"read"').terms).toEqual([term('text', 'is:read')])
+    expect(parseQuery('before:"2026-02-30"').terms).toEqual([term('text', 'before:2026-02-30')])
   })
 
   test('a phrase left open runs to the end of the input', () => {

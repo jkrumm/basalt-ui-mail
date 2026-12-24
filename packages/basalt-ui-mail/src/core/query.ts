@@ -40,7 +40,7 @@ function classify(
     text === '' ? null : { field: 'text', value: text, negated }
   if (name === null) return asText(value)
   const lower = value.toLowerCase()
-  // An unknown operator or a bad value is the text it was typed as.
+  // An unknown operator or a bad value is text: the operator and value as written, quotes dropped.
   const fallback = asText(raw + value)
   switch (name) {
     case 'from':
