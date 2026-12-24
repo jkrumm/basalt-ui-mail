@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'A conversation view, `ConversationView`: the subject with its due day or ask tag, Reply with Reply all and Forward, Done, Snooze and Task; earlier messages behind a count and quoted text folded. `SnoozeMenu` offers Tonight, Tomorrow and next week Monday, or any time. `ContextColumn` shows the ask, facts, links and the route of the sender.'
+time: 2026-12-24T22:30:00.000000+01:00

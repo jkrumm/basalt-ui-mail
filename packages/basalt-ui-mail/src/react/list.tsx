@@ -11,6 +11,7 @@ import { MailList } from 'basalt-ui/cards'
 import { Tooltip } from 'basalt-ui/ui/tooltip'
 import { VirtualList } from 'basalt-ui/ui/virtual-list'
 import type { ConversationRow } from '../core/types.js'
+import { named as text } from './text.js'
 
 export type ConversationListProps = {
   rows: readonly ConversationRow[]
@@ -37,13 +38,6 @@ const TODO = { id: 'todo', label: 'To do' }
 const NEW = { id: 'new', label: 'New' }
 
 const isToDo = (row: ConversationRow): boolean => row.state === 'todo'
-
-/** The trimmed text, or null where it is absent or blank. */
-function text(value: string | null | undefined): string | null {
-  if (!value) return null
-  const trimmed = value.trim()
-  return trimmed === '' ? null : trimmed
-}
 
 /** The line a row carries: what the mail asks, else its summary, else its opening words. */
 function lineOf(row: ConversationRow): string {

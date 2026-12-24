@@ -7,6 +7,7 @@ import type { ReactElement } from 'react'
 import { Facts, Section } from 'basalt-ui/page'
 import { Button } from 'basalt-ui/ui/button'
 import type { Conversation, Sender } from '../core/types.js'
+import { named } from './text.js'
 
 export type ContextColumnProps = {
   conversation: Conversation
@@ -23,12 +24,6 @@ const ROUTE: Record<NonNullable<Sender['route']>, string> = {
   reading: 'Reading',
   records: 'Records',
   hidden: 'Out of sight',
-}
-
-/** The trimmed text, or null where it is absent or blank. */
-function named(value: string | null | undefined): string | null {
-  const trimmed = value?.trim() ?? ''
-  return trimmed === '' ? null : trimmed
 }
 
 export function ContextColumn({

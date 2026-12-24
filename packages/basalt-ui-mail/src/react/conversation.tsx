@@ -17,6 +17,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from 'basalt-ui/ui/menu'
 import { Tooltip } from 'basalt-ui/ui/tooltip'
 import type { Attachment, Conversation, Insight, Message } from '../core/types.js'
 import { SnoozeMenu } from './snooze.js'
+import { named } from './text.js'
 
 export type ReplyMode = 'reply' | 'replyAll' | 'forward'
 
@@ -69,12 +70,6 @@ function othersOn(conversation: Conversation, me: string | null | undefined): nu
       .filter((address) => !left.has(address)),
   )
   return others.size
-}
-
-/** The trimmed text, or null where it is absent or blank. */
-function named(value: string | null | undefined): string | null {
-  const trimmed = value?.trim() ?? ''
-  return trimmed === '' ? null : trimmed
 }
 
 /** The extension, upper-cased, as a file's kind; FILE where it has none. */
