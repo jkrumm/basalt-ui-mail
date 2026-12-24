@@ -1,0 +1,277 @@
+/**
+ * `ConversationView`: one conversation in the reader. The subject with at most one tag (`due Fri`, else `asks you`), the
+ * actions (Reply with its menu, Done, Snooze, and Task where given), the earlier messages behind a count, the latest
+ * message open, and the reply under the thread. A text body folds its quoted parts behind a disclosure. It takes the
+ * conversation and callbacks and fetches nothing.
+ */
+import { useState } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import { MailThread } from 'basalt-ui/cards'
+import type { MailMessage } from 'basalt-ui/cards'
+import type { CalendarDate, Format } from 'basalt-ui/core/format'
+import { useFormat } from 'basalt-ui/core/format'
+import { Heading } from 'basalt-ui/page'
+import { Badge } from 'basalt-ui/ui/badge'
+import { Button } from 'basalt-ui/ui/button'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from 'basalt-ui/ui/menu'
+import { Tooltip } from 'basalt-ui/ui/tooltip'
+import type { Attachment, Conversation, Insight, Message } from '../core/types.js'
+import { SnoozeMenu } from './snooze.js'
+
+export type ReplyMode = 'reply' | 'replyAll' | 'forward'
+
+type MailAttachment = NonNullable<MailMessage['attachments']>[number]
+
+export type ConversationViewProps = {
+  conversation: Conversation
+  /** The owner's address, left out of the reply-all count. Omit it and every address on the latest mail counts. */
+  me?: string | null | undefined
+  onReply: (mode: ReplyMode) => void
+  onDone: () => void
+  /** The picked moment as an ISO 8601 instant. */
+  onSnooze: (until: string) => void
+  /** Shows the Task action. Omit it and the action is absent. */
+  onTask?: (() => void) | undefined
+  /** The caller's own actions, after the built-in ones. */
+  more?: ReactNode
+  /** The reply under the thread: its buttons, or an open composer. */
+  reply?: ReactNode
+  /** Draws a message's body in place of the text body, the sanitised HTML say. */
+  renderBody?: ((message: Message) => ReactNode) | undefined
+  /** The clock for the snooze presets. Default the current time. */
+  now?: Date | number | undefined
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** The one tag a subject carries: its due day, else that the mail asks something of the owner. */
+function tagOf(
+  insight: Insight | null,
+  f: Format,
+): { label: string; tone: 'warn' | 'accent' } | null {
+  if (insight?.due && ISO_DAY.test(insight.due)) {
+    return { label: `due ${f.date(insight.due as CalendarDate, 'weekday')}`, tone: 'warn' }
+  }
+  if (insight?.ask) return { label: 'asks you', tone: 'accent' }
+  return null
+}
+
+/** Addresses on the latest mail that are neither the other side nor the owner. */
+function othersOn(conversation: Conversation, me: string | null | undefined): number {
+  const last = conversation.messages.at(-1)
+  if (last === undefined) return 0
+  const left = new Set(
+    [conversation.row.from.address, me ?? ''].map((address) => address.toLowerCase()),
+  )
+  const others = new Set(
+    [...last.to, ...last.cc]
+      .map((entry) => entry.address.toLowerCase())
+      .filter((address) => !left.has(address)),
+  )
+  return others.size
+}
+
+/** The trimmed text, or null where it is absent or blank. */
+function named(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? ''
+  return trimmed === '' ? null : trimmed
+}
+
+/** The extension, upper-cased, as a file's kind; FILE where it has none. */
+function kindOf(name: string): string {
+  const dot = name.lastIndexOf('.')
+  const extension = dot > 0 ? name.slice(dot + 1) : ''
+  return extension !== '' && extension.length <= 5 ? extension.toUpperCase() : 'FILE'
+}
+
+function fileOf(attachment: Attachment): MailAttachment {
+  return {
+    id: attachment.id,
+    name: attachment.name,
+    kind: kindOf(attachment.name),
+    size: attachment.size,
+    href: attachment.href ?? undefined,
+  }
+}
+
+type Segment = { text: string; quoted: boolean }
+
+/** The text cut at its quoted ranges, in order. Ranges are clamped to the text and to one another. */
+function segmentsOf(text: string, quoted: readonly [start: number, end: number][]): Segment[] {
+  const out: Segment[] = []
+  let cursor = 0
+  for (const [start, end] of quoted) {
+    const from = Math.min(Math.max(start, cursor), text.length)
+    const to = Math.min(Math.max(end, from), text.length)
+    if (from > cursor) out.push({ text: text.slice(cursor, from), quoted: false })
+    if (to > from) out.push({ text: text.slice(from, to), quoted: true })
+    cursor = to
+  }
+  if (cursor < text.length) out.push({ text: text.slice(cursor), quoted: false })
+  return out.filter((segment) => segment.text.trim() !== '')
+}
+
+/** A text body: its quoted parts hidden behind a disclosure, the rest drawn at a readable measure. */
+function TextBody({ message }: { message: Message }): ReactElement {
+  const [quotedOpen, setQuotedOpen] = useState(false)
+  const segments = segmentsOf(message.text, message.quoted)
+  if (!segments.some((segment) => segment.quoted)) {
+    return (
+      <p className="m-0 max-w-prose text-sm/6 whitespace-pre-line text-foreground">
+        {message.text}
+      </p>
+    )
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {segments.map((segment, index) => {
+        if (segment.quoted && !quotedOpen) return null
+        return (
+          <p
+            key={index}
+            className={
+              segment.quoted
+                ? 'm-0 max-w-prose text-sm/6 whitespace-pre-line text-muted-foreground'
+                : 'm-0 max-w-prose text-sm/6 whitespace-pre-line text-foreground'
+            }
+          >
+            {segment.text}
+          </p>
+        )
+      })}
+      <Button
+        variant="link"
+        size="sm"
+        className="self-start"
+        aria-expanded={quotedOpen}
+        onClick={() => setQuotedOpen((open) => !open)}
+      >
+        {quotedOpen ? 'Hide quoted text' : 'Show quoted text'}
+      </Button>
+    </div>
+  )
+}
+
+function mailOf(message: Message, renderBody: ConversationViewProps['renderBody']): MailMessage {
+  const to = message.to.map((entry) => named(entry.name) ?? entry.address)
+  return {
+    id: message.id,
+    from: { name: named(message.from.name) ?? message.from.address, address: message.from.address },
+    to: to.length > 0 ? `to ${to.join(', ')}` : undefined,
+    at: new Date(message.at),
+    body: message.text,
+    content: renderBody ? renderBody(message) : <TextBody message={message} />,
+    attachments: message.attachments.map(fileOf),
+  }
+}
+
+function Chevron(): ReactElement {
+  return (
+    <svg viewBox="0 0 16 16" className="size-icon" fill="none" aria-hidden="true">
+      <path
+        d="M4 6l4 4 4-4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+export function ConversationView({
+  conversation,
+  me,
+  onReply,
+  onDone,
+  onSnooze,
+  onTask,
+  more,
+  reply,
+  renderBody,
+  now,
+}: ConversationViewProps): ReactElement {
+  const f = useFormat()
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [snoozing, setSnoozing] = useState(false)
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+
+  const { row, messages } = conversation
+  const subject = row.subject.trim() === '' ? '(no subject)' : row.subject
+  const tag = tagOf(row.insight, f)
+  const latest = messages.at(-1)
+  const earlier = messages.length - 1
+  const showEarlier = expanded === row.id
+  const shown = showEarlier ? messages : messages.slice(-1)
+
+  return (
+    <div data-slot="conversation-view" className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <Heading level={1} size="headline" className="min-w-0 flex-1">
+          {subject}
+        </Heading>
+        {tag !== null && <Badge tone={tag.tone}>{tag.label}</Badge>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" onClick={() => onReply('reply')}>
+          Reply
+        </Button>
+        <Menu>
+          <Tooltip label="Reply options">
+            <span className="inline-flex">
+              <MenuTrigger render={<Button variant="secondary" aria-label="Reply options" />}>
+                <Chevron />
+              </MenuTrigger>
+            </span>
+          </Tooltip>
+          <MenuContent>
+            {othersOn(conversation, me) > 1 && (
+              <MenuItem onClick={() => onReply('replyAll')}>Reply all</MenuItem>
+            )}
+            <MenuItem onClick={() => onReply('forward')}>Forward</MenuItem>
+          </MenuContent>
+        </Menu>
+        <Button variant="secondary" onClick={onDone}>
+          Done
+        </Button>
+        <Button
+          variant="secondary"
+          ref={setAnchor}
+          aria-haspopup="dialog"
+          aria-expanded={snoozing}
+          onClick={() => setSnoozing(true)}
+        >
+          Snooze
+        </Button>
+        {onTask !== undefined && (
+          <Button variant="secondary" onClick={onTask}>
+            Task
+          </Button>
+        )}
+        {more}
+      </div>
+      <SnoozeMenu
+        open={snoozing}
+        onOpenChange={setSnoozing}
+        anchor={anchor}
+        now={now}
+        onSnooze={onSnooze}
+      />
+
+      {earlier > 0 && !showEarlier && (
+        <Button variant="link" size="sm" className="self-start" onClick={() => setExpanded(row.id)}>
+          {`${earlier} earlier ${earlier === 1 ? 'message' : 'messages'}`}
+        </Button>
+      )}
+      {latest !== undefined && (
+        <MailThread
+          key={`${row.id}:${latest.id}`}
+          label={subject}
+          messages={shown.map((message) => mailOf(message, renderBody))}
+          reply={reply}
+        />
+      )}
+    </div>
+  )
+}
