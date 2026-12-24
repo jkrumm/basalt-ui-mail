@@ -1,7 +1,13 @@
 {
   "name": "basalt-ui-mail",
-  "version": "0.0.1",
-  "description": "Mail client frontend for React in the Basalt look. Placeholder: install 0.1.0 or later.",
+  "version": "0.0.0",
+  "description": "Mail client frontend for React, in the Basalt UI look.",
+  "keywords": [
+    "basalt-ui",
+    "email",
+    "mail",
+    "react"
+  ],
   "license": "Apache-2.0",
   "author": "Johannes Krumm",
   "repository": {
@@ -10,6 +16,76 @@
     "directory": "packages/basalt-ui-mail"
   },
   "files": [
-    "README.md"
-  ]
+    "dist/",
+    "src/"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./seed": {
+      "types": "./dist/seed/index.d.ts",
+      "import": "./dist/seed/index.js"
+    },
+    "./http": {
+      "types": "./dist/http/index.d.ts",
+      "import": "./dist/http/index.js"
+    },
+    "./elysia": {
+      "types": "./dist/elysia/index.d.ts",
+      "import": "./dist/elysia/index.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js"
+    },
+    "./styles.css": "./dist/react/styles.css"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsup && tsc --emitDeclarationOnly --declarationMap && bun scripts/copy-assets.mjs",
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.core.json",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@shadcn/lint": "0.2.5",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "1.5.0",
+    "basalt-config": "2.0.0",
+    "postcss-html": "2.0.1",
+    "stylelint": "18.2.0",
+    "tailwindcss": "4.3.5"
+  },
+  "peerDependencies": {
+    "basalt-ui": "^3.52.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5"
+  },
+  "peerDependenciesMeta": {
+    "basalt-ui": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "tailwindcss": {
+      "optional": true
+    }
+  }
 }

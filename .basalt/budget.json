@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "ejects": 3,
+  "adopted": 0,
+  "profileFloor": "parts",
+  "rootFloors": {
+    "packages/basalt-ui-mail/src": "parts"
+  },
+  "raises": []
+}

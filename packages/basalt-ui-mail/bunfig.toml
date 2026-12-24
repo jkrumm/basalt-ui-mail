@@ -1,0 +1,3 @@
+[test]
+# The suite's time budgets (a test timeout), the same preload as the root bunfig: a `bun test` run from this directory reads this file, not the root's.
+preload = ["./tests/setup/budget.ts"]

@@ -4,7 +4,7 @@
 # without a token. The login lives in a throwaway npmrc and is logged out at the end.
 #
 # Run it on a machine with a browser, signed in to the npm account that owns the package (2FA on).
-# The release has to follow within two days, or npm drops the unused publisher (docs/release.md).
+# The release has to follow within two days, or npm drops the unused publisher (AGENTS.md).
 #
 # usage: scripts/npm-bootstrap.sh basalt-ui-mail
 set -euo pipefail

@@ -12,9 +12,3 @@ packages/*/fixtures/*/.basalt/
 spikes/*/node_modules
 spikes/*/dist
 spikes/*/shots
-apps/web/.basalt/
-apps/web/public/draw-assets/
-.alchemy/
-test-results/
-playwright-report/
-apps/web/src/routeTree.gen.ts

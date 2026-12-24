@@ -1,0 +1,7 @@
+[install]
+# The owner's own packages install without the 3-day hold; every other package keeps the global cooldown.
+minimumReleaseAgeExcludes = ["basalt-ui", "basalt-config", "basalt-server"]
+
+[test]
+# The suite's time budgets (a test timeout), for a host shared with other work: no DOM, so core and node tests never see one.
+preload = ["./packages/basalt-ui-mail/tests/setup/budget.ts"]

@@ -4,4 +4,6 @@ name: basalt-ui-mail
 deploy:
   mode: none # no instance yet; the demo row adds one
 ship:
-  - { via: push } # a published package, shipped by push like its siblings
+  - { via: push } # a published package, shipped by push like its siblings; a release is `make release`, never a merge
+ciWorkflow: check.yml # CI after the push, so the lead runs the full gate before it
+checks: { fast: make check-fast, full: make check }

@@ -1,0 +1,18 @@
+{
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "semi": false,
+  "ignorePatterns": [
+    ".basalt/**",
+    ".claude/**",
+    "apps/**",
+    "spikes/**",
+    ".oxlintrc.basalt.json",
+    ".stylelintrc.basalt.json",
+    "packages/basalt-ui-mail/src/tokens.css",
+    "packages/basalt-ui-mail/src/basalt.tokens.css"
+  ]
+}

@@ -1,0 +1,26 @@
+# Release notes: one fragment per user-visible change of a package (repo-standards release.md, AGENTS.md). Nothing is batched
+# into the tree: a release batches the fragments added since the package's last tag in a scratch copy
+# (scripts/release-notes.ts), and its GitHub release is the changelog. scripts/release-plan.ts computes the
+# version; changie is always given it, never "auto".
+changesDir: .changes
+unreleasedDir: unreleased
+changelogPath: CHANGELOG.md
+versionExt: md
+versionFormat: '## {{.Version}} - {{.Time.Format "2006-01-02"}}'
+kindFormat: '### {{.Kind}}'
+changeFormat: '* {{.Body}}'
+projects:
+  - label: basalt-ui-mail
+    key: basalt-ui-mail
+kinds:
+  - label: Added
+  - label: Changed
+  - label: Fixed
+  - label: Removed
+  - label: Security
+# afterVersion 0 puts a release's lead directly under its heading, as release.md shows it.
+newlines:
+  afterVersion: 0
+  afterKind: 1
+  beforeKind: 1
+  endOfVersion: 1

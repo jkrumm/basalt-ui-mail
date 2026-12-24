@@ -1,0 +1,31 @@
+{
+  "name": "basalt-ui-mail-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "fmt": "bun fmt --no-script --ignore-path=.gitignore packages scripts *.json *.md",
+    "fmt:check": "bun fmt --no-script --check --ignore-path=.gitignore packages scripts *.json *.md",
+    "format": "bun run fmt",
+    "lint": "basalt-ui lint",
+    "lint:basalt": "bun lint --no-script . && basalt-ui lint && basalt-ui doctor && basalt-ui sync --check",
+    "typecheck": "bun --filter '*' typecheck",
+    "test": "bun test",
+    "build": "bun --filter basalt-ui-mail build",
+    "check": "make check"
+  },
+  "devDependencies": {
+    "@shadcn/lint": "0.2.5",
+    "@types/react": "19.3.4",
+    "basalt-config": "^2.0.0",
+    "basalt-ui": "3.52.0",
+    "changie": "1.27.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsup": "9.0.0",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "bun@1.5.0"
+}

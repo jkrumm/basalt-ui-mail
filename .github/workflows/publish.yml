@@ -1,28 +1,69 @@
 name: publish
 
-# Publishes the 0.0.1 placeholder once, so npm keeps this file as the trusted publisher: an unused one is dropped after
-# two days. The scaffold replaces this workflow under the same file name with the tag release.
+# Publishes a release tag to npm with provenance and no token. The package on npm names this file as its trusted
+# publisher, so renaming it breaks publishing (AGENTS.md). `pack` installs and builds without any identity;
+# `publish`, the one job that holds an identity npm accepts, takes only the tarball and runs nothing of the repo.
+
+run-name: publish ${{ github.ref_name }}
 
 on:
   workflow_dispatch: {}
 
 permissions: {}
 
+concurrency:
+  group: publish-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/master'
+  pack:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.24.0
           package-manager-cache: false
-      - run: npm publish --access public --provenance
-        working-directory: packages/basalt-ui-mail
+      - name: the tag's commit is on master
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: build, pack and check the version against the tag
+        run: |
+          mkdir "$RUNNER_TEMP/pack"
+          bash scripts/release-pack.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/pack"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarball
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    # npm accepts OIDC from hosted runners only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      # Trusted publishing needs npm 11.5.1 and Node 22.14 or later; check the npm this Node bundles when the pin moves.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarball
+          path: ${{ runner.temp }}/pack
+      - name: publish
+        working-directory: ${{ runner.temp }}
+        run: npm publish "$RUNNER_TEMP"/pack/*.tgz --access public --provenance

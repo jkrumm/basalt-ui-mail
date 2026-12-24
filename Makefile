@@ -1,0 +1,37 @@
+.PHONY: help install check check-fast check-unwrapped light build release release-dry
+.DEFAULT_GOAL := help
+
+help: ## Show targets
+	@awk 'BEGIN{FS=":.*##"; printf "Targets:\n"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+install: ## Install from the lockfile
+	bun install --frozen-lockfile
+
+# Each heavy part runs in its own host test slot when `factory` is installed (CI has none and runs the bare command), so run
+# these targets bare: a slot run around them would swallow their step names.
+slot = $(if $(shell command -v factory 2>/dev/null),factory slot run --name "basalt-ui-mail $(1)" --,)
+
+build: ## Build the package's dist and .d.ts. Needs make install first
+	$(call slot,build) bun run build
+
+check: check-fast build ## Run all local validation: check-fast, then the package build. Non-zero on failure
+
+check-fast: check-unwrapped install ## Fmt, lint, typecheck and tests, without the build
+	bun run fmt:check
+	$(call slot,light) make --no-print-directory light
+
+check-unwrapped:
+	@if [ "$$FACTORY_SLOT_ACTIVE" = 1 ] && [ "$$FACTORY_ROLE" = lead ]; then \
+		echo "make check and check-fast take their own test slots: run them bare, not under \`factory slot run\`" >&2; exit 2; fi
+
+light: ## Lint, typecheck and tests
+	bun run lint:basalt
+	bun run typecheck
+	bun run test
+
+# PKG has no default: a release names its package (AGENTS.md).
+release-dry: ## Preview the next release of PKG=<package> from origin/master; changes nothing
+	@bash scripts/release.sh dry "$(PKG)"
+
+release: ## Release PKG=<package>: preview, confirm the version, publish from CI, wait for npm
+	@bash scripts/release.sh release "$(PKG)"
