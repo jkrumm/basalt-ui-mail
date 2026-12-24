@@ -29,8 +29,8 @@ gets its row there and here. The exports are `.`, `./core`, `./seed`, `./http`, 
 | `http`, `react` | no `node:` or `bun:`                                                                |
 | `elysia`        | no `react`, `node:` or `bun:`                                                       |
 
-A dependency core needs goes in `dependencies`, never in `peerDependencies`. The peers (`basalt-ui`, `react`,
-`react-dom`, `tailwindcss`) are optional.
+A dependency core needs goes in `dependencies`, never in `peerDependencies`. The peers (`basalt-ui`, `elysia`,
+`react`, `react-dom`, `tailwindcss`) are optional.
 
 ## Release
 

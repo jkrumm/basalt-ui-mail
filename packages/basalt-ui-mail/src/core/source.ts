@@ -45,6 +45,9 @@ export class MailError extends Error {
   }
 }
 
+/** 25 MB: what the attachments of one mail hold at most. */
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+
 export const DEFAULT_LIMIT = 50
 export const MAX_LIMIT = 200
 

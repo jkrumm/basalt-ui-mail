@@ -1,2 +1,2 @@
-/** The HTTP mail source. No Node. */
-export {}
+/** The HTTP mail source: `createHttpMailSource`. No Node. */
+export * from './client.js'

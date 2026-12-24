@@ -1,7 +1,7 @@
 // The write rules of the memory source. Nothing runs by itself: what has come due (a snooze, a queued send) is
 // applied at the start of the next call.
 
-import { MailError } from './source.js'
+import { MAX_ATTACHMENT_BYTES, MailError } from './source.js'
 import type { MailChange, MailSource } from './source.js'
 import type {
   Action,
@@ -17,7 +17,6 @@ import type {
 } from './types.js'
 
 const SEND_DELAY = 10_000
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const SNIPPET = 120
 const SUGGESTION = 'Thank you for your mail. I will look at it and get back to you this week.'
 

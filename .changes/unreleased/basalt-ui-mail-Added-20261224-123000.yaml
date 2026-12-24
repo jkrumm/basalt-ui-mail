@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'Serve any `MailSource` over HTTP with `mailRoutes` from `basalt-ui-mail/elysia` and read it back with `createHttpMailSource` from `basalt-ui-mail/http`, keeping the same errors, paging and change events as direct calls. Set `baseUrl` to where the routes are mounted, prefix included (default prefix `/api/mail`); `elysia` 2.0.0-rc.5 is an optional peer dependency.'
+time: 2026-12-24T12:30:00.000000+01:00

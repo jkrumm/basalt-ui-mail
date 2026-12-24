@@ -1,0 +1,3 @@
+# Every waived rule and every seam use in this app, one line each.
+# Written by `basalt-ui lint --stats`: commit it, never edit it by hand.
+waiver basalt/data-primitive packages/basalt-ui-mail/src/http/sse-client.ts -- this is the fetch reader itself, UI-free and without basalt-ui; no basalt-ui gap
