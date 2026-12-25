@@ -31,7 +31,7 @@ import type {
 import { freshDraft, originalOf } from './draft.js'
 import type { DraftMode } from './draft.js'
 import { textToHtml } from './editor-html.js'
-import { Recipients } from './recipients.js'
+import { Recipients, parseAddress } from './recipients.js'
 import { trackSend } from './send.js'
 import type { SendOutcome } from './send.js'
 import { named } from './text.js'
@@ -237,6 +237,8 @@ function ComposerForm({
   const intent = useRef<string | null>(null)
   const lost = useRef(false)
   const sending = useRef(false)
+  const attachFailures = useRef(0)
+  const typed = useRef({ to: '', cc: '', bcc: '' })
   const alive = useRef(true)
 
   /** Writes run one at a time, so a slow save never creates a second draft or overtakes a later one. */
@@ -340,7 +342,30 @@ function ComposerForm({
     trackSend(source, item, ended)
   }
 
+  /** Takes the addresses still standing as text in a recipient field; answers text that is none. */
+  const commitTyped = (): string | undefined => {
+    for (const field of ['to', 'cc', 'bcc'] as const) {
+      const text = typed.current[field].trim()
+      if (text === '') continue
+      const parsed = parseAddress(text)
+      if (parsed === null) return text
+      typed.current[field] = ''
+      const chosen = latest.current[field]
+      if (!chosen.some((entry) => entry.address === parsed.address)) {
+        change({ [field]: [...chosen, parsed] })
+      }
+    }
+    return undefined
+  }
+
   const attempt = async (): Promise<void> => {
+    const invalid = commitTyped()
+    if (invalid !== undefined) {
+      setNotice(`Not an address: ${invalid}`)
+      return
+    }
+    // An upload this send waits behind may fail: the mail must not leave without its file.
+    const failures = attachFailures.current
     const { to, cc, bcc } = latest.current
     if (to.length + cc.length + bcc.length === 0) {
       setExpanded(true)
@@ -364,6 +389,10 @@ function ComposerForm({
     clearTimeout(timer.current)
     if (latest.current.id === undefined) dirty.current = true
     await queue(persist)
+    if (attachFailures.current !== failures) {
+      setNotice('Attachment not added')
+      return
+    }
     const { id, version } = latest.current
     if (id === undefined || version === undefined) return
     intent.current ??= newKey()
@@ -384,8 +413,11 @@ function ComposerForm({
     }
   }
 
+  /** Whether there is a mail to send: an untouched reply box is none. */
+  const active = draft.text !== '' || expanded || attaching || draft.attachments.length > 0
+
   const send = async (): Promise<void> => {
-    if (sending.current || phase !== 'editing') return
+    if (sending.current || phase !== 'editing' || !active) return
     sending.current = true
     setBusy(true)
     setNotice(null)
@@ -420,7 +452,10 @@ function ComposerForm({
         const type = file.type || 'application/octet-stream'
         take(await source.attachment.add(id, { name: file.name, type, bytes }), true)
       }
-    }).catch(() => setNotice('Attachment not added'))
+    }).catch(() => {
+      attachFailures.current += 1
+      setNotice('Attachment not added')
+    })
   }
 
   const detach = (attachmentId: string): void => {
@@ -435,11 +470,19 @@ function ComposerForm({
 
   const discard = (): void => {
     clearTimeout(timer.current)
+    const unwritten = dirty.current
     dirty.current = false
     void queue(async () => {
       const { id } = latest.current
       if (id !== undefined) await source.draft.discard(id)
-    }).then(onClose, () => setNotice('Draft not discarded'))
+    }).then(onClose, () => {
+      // The draft stays, so what was typed is still to be saved.
+      if (unwritten) {
+        dirty.current = true
+        autosave()
+      }
+      setNotice('Draft not discarded')
+    })
   }
 
   const empty = draft.text === ''
@@ -503,7 +546,6 @@ function ComposerForm({
   }
 
   const names = draft.to.map((entry) => named(entry.name) ?? entry.address).join(', ')
-  const active = !empty || expanded || attaching || draft.attachments.length > 0
   const from = accounts.find((account) => account.id === draft.accountId)?.address
   const original =
     conversation === undefined || draft.mode === 'new'
@@ -516,6 +558,8 @@ function ComposerForm({
       source={source}
       value={draft[field]}
       onChange={(value: Address[]) => change({ [field]: value })}
+      onTyped={(text) => (typed.current[field] = text)}
+      onInvalid={(text) => setNotice(`Not an address: ${text}`)}
     />
   )
 

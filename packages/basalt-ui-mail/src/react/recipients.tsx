@@ -15,6 +15,10 @@ export type RecipientsProps = {
   source: MailSource
   value: readonly Address[]
   onChange: (value: Address[]) => void
+  /** What stands in the field and is no chip yet; a send takes it or refuses. */
+  onTyped: (text: string) => void
+  /** Text the owner chose to add that is no address. */
+  onInvalid: (text: string) => void
 }
 
 const ADDRESS = /^[^\s@<>,;]+@[^\s@<>,;]+$/
@@ -28,15 +32,30 @@ export function parseAddress(text: string): Address | null {
   return { name: named(match?.[1]?.replaceAll('"', '')), address }
 }
 
-export function Recipients({ label, source, value, onChange }: RecipientsProps): ReactElement {
+export function Recipients({
+  label,
+  source,
+  value,
+  onChange,
+  onTyped,
+  onInvalid,
+}: RecipientsProps): ReactElement {
   /** The names suggestions came with, to label chips and keep them on the draft. */
   const names = useRef(new Map<string, string | null>())
   const typed = useRef('')
   for (const entry of value) names.current.set(entry.address, entry.name)
 
-  const change = (addresses: readonly string[]): void => {
-    typed.current = ''
+  const keep = (text: string): void => {
+    typed.current = text
+    onTyped(text)
+  }
+  const change = (chosen: readonly string[]): void => {
+    keep('')
+    // A source's address stands as it is; typed text must read as one, or it would be mailed to.
+    const addresses = chosen.filter((entry) => names.current.has(entry) || ADDRESS.test(entry))
+    const invalid = chosen.find((entry) => !addresses.includes(entry))
     onChange(addresses.map((address) => ({ name: names.current.get(address) ?? null, address })))
+    if (invalid !== undefined) onInvalid(invalid)
   }
   const create = (text: string): string => {
     const parsed = parseAddress(text)
@@ -48,11 +67,13 @@ export function Recipients({ label, source, value, onChange }: RecipientsProps):
   return (
     <div
       className="flex min-w-0 items-start gap-2"
+      // The input's own edits, an emptied field included; the combobox's clearing of it on close is none.
+      onInput={(event) => keep((event.target as HTMLInputElement).value)}
       // An address typed in full and left in the field is taken, not dropped.
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
         const parsed = parseAddress(typed.current)
-        typed.current = ''
+        keep('')
         if (parsed === null || value.some((entry) => entry.address === parsed.address)) return
         onChange([...value, parsed])
       }}
@@ -65,9 +86,6 @@ export function Recipients({ label, source, value, onChange }: RecipientsProps):
         className="min-w-0 flex-1"
         value={value.map((entry) => entry.address)}
         onValueChange={(next) => change(next as string[])}
-        onInputValueChange={(text) => {
-          if (text !== '') typed.current = text
-        }}
         onCreate={create}
         // The source has matched already: its order stands.
         rank={(_query, items) => items}

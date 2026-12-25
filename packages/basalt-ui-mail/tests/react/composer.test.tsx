@@ -102,7 +102,7 @@ const textOf = (node: Element): string => (node.textContent ?? '').replace(/\s+/
 
 const buttonNamed = (label: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-    (button) => textOf(button) === label,
+    (button) => (button.getAttribute('aria-label') ?? textOf(button)) === label,
   )
 
 const press = async (label: string): Promise<void> => {
@@ -300,6 +300,96 @@ describe('the composer', () => {
     await until(() => document.body.textContent?.includes('Not confirmed'))
     expect(buttonNamed('Send')).toBeUndefined()
     expect(document.querySelector('.ProseMirror')).toBeNull()
+  })
+
+  const modEnter = async (): Promise<void> => {
+    const box = await until(() => document.querySelector('.ProseMirror'))
+    await act(async () => {
+      box.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }),
+      )
+    })
+  }
+
+  test('Mod+Enter sends what was typed, and nothing from an untouched box', async () => {
+    const { source, conversation, sends } = await setup()
+    open({ source, mode: 'reply', conversation })
+    await editor()
+    await modEnter()
+    await pause(100)
+    expect(sends).toHaveLength(0)
+    await type('Hello')
+    await modEnter()
+    await until(() => sends.length === 1)
+  })
+
+  const enter = async (label: string, text: string): Promise<HTMLInputElement> => {
+    const input = await until(() =>
+      document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`),
+    )
+    const value = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')
+    await act(async () => {
+      input.focus()
+      value?.set?.call(input, text)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    return input
+  }
+
+  test('Mod+Enter takes an address still being typed, and refuses text that is none', async () => {
+    const { source, conversation, sends } = await setup()
+    open({ source, mode: 'forward', conversation })
+    await type('Hello')
+    await enter('To', 'John')
+    await modEnter()
+    await until(() => document.body.textContent?.includes('Not an address: John'))
+    expect(sends).toHaveLength(0)
+    await enter('To', 'carol@example.com')
+    await modEnter()
+    await until(() => sends.length === 1)
+    expect((await source.outbox())[0]?.to).toEqual([{ name: null, address: 'carol@example.com' }])
+  })
+
+  test('a failed discard keeps the unsaved text to be saved', async () => {
+    const { source, conversation } = await setup((memory) => ({
+      draft: {
+        ...memory.draft,
+        discard: async () => {
+          throw new MailError('unavailable', 'no answer')
+        },
+      },
+    }))
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await pause(1100)
+    await type(' again')
+    await press('Discard draft')
+    await until(() => document.body.textContent?.includes('Draft not discarded'))
+    await pause(100)
+    expect((await source.draft.list())[0]?.text).toBe('Hello again')
+  })
+
+  test('a send behind a failing upload does not leave', async () => {
+    const { source, conversation, sends } = await setup((memory) => ({
+      attachment: {
+        ...memory.attachment,
+        add: async () => {
+          await new Promise((done) => setTimeout(done, 200))
+          throw new MailError('unavailable', 'no answer')
+        },
+      },
+    }))
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await press('Attach files')
+    const input = await until(() => document.querySelector<HTMLInputElement>('input[type="file"]'))
+    const file = new win.File(['x'], 'a.txt', { type: 'text/plain' })
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })))
+    await press('Send')
+    await pause(400)
+    expect(sends).toHaveLength(0)
+    expect(textOf(document.body)).toContain('Attachment not added')
   })
 
   test('a suggestion fills the box and never sends', async () => {
