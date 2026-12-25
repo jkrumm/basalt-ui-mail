@@ -1,5 +1,5 @@
 // Feeds HtmlFrame hostile, invented, unsanitised mail, as if the source had failed, in two real engines. Prints
-// three counts per engine and exits 1 unless all are 0. Not part of `bun test`: it needs Playwright's browsers
+// three counts per engine and exits 1 unless all are 0 and the frame's height settles. Not part of `bun test`: it needs Playwright's browsers
 // (`bunx playwright install chromium webkit`).
 import { chromium, webkit } from 'playwright'
 import type { BrowserType, Request } from 'playwright'
@@ -84,6 +84,29 @@ async function measure(type: BrowserType): Promise<Counts> {
   return counts
 }
 
+/** A block sized in `vh` follows the frame's height, which follows the content: the height has to settle. */
+async function settles(type: BrowserType): Promise<boolean> {
+  const browser = await type.launch()
+  const page = await browser.newPage()
+  await page.route('**/*', (route) =>
+    route.fulfill(
+      route.request().url() === HOST
+        ? { contentType: 'text/html', body: '<!doctype html><div id="mail"></div><script src="/host.js"></script>' }
+        : { contentType: 'text/javascript', body: hostScript },
+    ),
+  )
+  await page.goto(HOST)
+  await page.evaluate(() => window.show('<div style="height:100vh"></div><p>Hi</p>'))
+  const element = await page.waitForSelector('iframe')
+  const height = (): Promise<number> => element.evaluate((node) => (node as HTMLElement).offsetHeight)
+  await page.waitForTimeout(500)
+  const first = await height()
+  await page.waitForTimeout(500)
+  const second = await height()
+  await browser.close()
+  return first === second && second < 400
+}
+
 let failed = false
 for (const [name, type] of [
   ['chromium', chromium],
@@ -94,6 +117,7 @@ for (const [name, type] of [
   console.log(`scripts run: ${scripts}`)
   console.log(`outside requests: ${requests}`)
   console.log(`parent navigations: ${navigations}`)
+  if (!(await settles(type))) problems.push('vh: the frame keeps growing')
   for (const problem of problems) console.error(`  ${problem}`)
   failed ||= scripts + requests + navigations + problems.length > 0
 }

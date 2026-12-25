@@ -27,7 +27,7 @@ export type HtmlFrameProps = {
   onKey?: ((event: KeyboardEvent) => void) | undefined
 }
 
-/** The frame element's `p-3`: around the body rather than on it, so that a mail sized in `vh` cannot grow the frame. */
+/** The frame element's `p-3`: around the body rather than on it, so a body as high as the frame stays that high. */
 const PADDING = 12
 
 /** The link schemes the source keeps; a relative address would resolve against the app's own. */
@@ -76,7 +76,7 @@ function srcdocOf(html: string, theme: Theme, csp: string): string {
     '<!doctype html><meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
     '<meta name="referrer" content="no-referrer"><base target="_blank">',
-    `<style>:root{color-scheme:${theme.scheme}}html{overflow-y:hidden;height:auto!important}`,
+    `<style>:root{color-scheme:${theme.scheme}}html{overflow-y:auto;height:auto!important}`,
     'body{margin:0!important;display:flow-root;overflow-x:auto;height:auto!important;min-height:0!important;',
     `background:${theme.canvas};color:${theme.ink};font:14px/1.5 system-ui,sans-serif}`,
     'img{max-width:100%;height:auto}</style><body>',
@@ -138,9 +138,15 @@ function wire(
   doc: Document,
   onKey: () => HtmlFrameProps['onKey'],
 ): () => void {
+  // Measured with the frame collapsed: a mail sized in `vh` would otherwise grow from its own last height, without
+  // end. The wrapper keeps that height meanwhile, so the app's page does not jump.
   const size = (): void => {
+    const wrapper = frame.parentElement
+    if (wrapper) wrapper.style.minHeight = `${wrapper.offsetHeight}px`
+    frame.style.height = '0px'
     const height = Math.ceil(doc.body.getBoundingClientRect().height)
     frame.style.height = `${height + 2 * PADDING}px`
+    wrapper?.style.removeProperty('min-height')
   }
   const forward = (event: Event, copy: Event): void => {
     if (!frame.dispatchEvent(copy)) event.preventDefault()
