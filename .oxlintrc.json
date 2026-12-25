@@ -204,7 +204,8 @@
         "RevisionList": "div",
         "SmartInput": "div",
         "StaticTable": "div",
-        "DateTimePicker": "div"
+        "DateTimePicker": "div",
+        "Photo": "div"
       }
     }
   }
