@@ -91,14 +91,18 @@ async function settles(type: BrowserType): Promise<boolean> {
   await page.route('**/*', (route) =>
     route.fulfill(
       route.request().url() === HOST
-        ? { contentType: 'text/html', body: '<!doctype html><div id="mail"></div><script src="/host.js"></script>' }
+        ? {
+            contentType: 'text/html',
+            body: '<!doctype html><div id="mail"></div><script src="/host.js"></script>',
+          }
         : { contentType: 'text/javascript', body: hostScript },
     ),
   )
   await page.goto(HOST)
   await page.evaluate(() => window.show('<div style="height:100vh"></div><p>Hi</p>'))
   const element = await page.waitForSelector('iframe')
-  const height = (): Promise<number> => element.evaluate((node) => (node as HTMLElement).offsetHeight)
+  const height = (): Promise<number> =>
+    element.evaluate((node) => (node as HTMLElement).offsetHeight)
   await page.waitForTimeout(500)
   const first = await height()
   await page.waitForTimeout(500)

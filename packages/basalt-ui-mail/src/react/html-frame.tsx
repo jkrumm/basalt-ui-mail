@@ -103,7 +103,8 @@ function useTheme(element: HTMLElement | null): Theme | null {
     }
     read()
     const observer = new MutationObserver(read)
-    for (let node: Element | null = element; node !== null; node = node.parentElement) {
+    // Ancestors only: the frame writes its own wrapper's style whenever it measures.
+    for (let node = element.parentElement; node !== null; node = node.parentElement) {
       observer.observe(node, { attributeFilter: ['data-theme', 'class', 'style'] })
     }
     const media = window.matchMedia?.('(prefers-color-scheme: dark)')
