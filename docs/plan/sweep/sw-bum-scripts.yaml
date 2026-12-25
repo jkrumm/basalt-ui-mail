@@ -16,7 +16,7 @@ facts:
   change: |-
     Delete them. Keep the npm trust command in one line of AGENTS.md and let release.sh name that line. Copy only .css.
   acceptance: |-
-    The list of files in dist is the same before and after (the ship shows both counts). make release-dry prints the same plan as before. make check passes.
+    The list of files in dist is the same before and after (the ship shows both counts). make release-dry PKG=basalt-ui-mail prints the same plan as before. make check passes.
   decided: |-
     The trust command stays as text, because a second package would need it: the sweep's.
   not: |-
