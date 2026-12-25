@@ -8,18 +8,16 @@ paths:
   - "AGENTS.md"
 facts:
   why: |-
-    About 110 lines were copied from other repos: a one-time npm setup that is done (0.2.0 is published), a release rule for a manifest field that does not exist here, and build settings for file types src does not hold. The rule also costs two git calls per commit in every release plan.
+    About 80 lines were copied from other repos: a one-time npm setup that is done (0.2.0 is published), and build settings for file types src does not hold.
   what: |-
     Read at 3b18ab2. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
     scripts/npm-bootstrap.sh, named in scripts/release.sh:136 and AGENTS.md:47.
-    scripts/release-plan.ts:76-87, :128 and :138 (toolPins), scripts/git.ts:42 (gitOrNull, its only caller goes).
     packages/basalt-ui-mail/scripts/copy-assets.mjs:1-18 and :35, packages/basalt-ui-mail/tsup.config.ts:4-7 and :15-18.
-    scripts/release.test.ts:34-45 (two cases cover the plan; the version and notes code has none).
   change: |-
-    Delete them. Keep the npm trust command in one line of AGENTS.md and let release.sh name that line. Copy only .css. Add one test that builds a repo with a tag, a feat commit, a fragment and a lead, and checks the next version and the notes.
+    Delete them. Keep the npm trust command in one line of AGENTS.md and let release.sh name that line. Copy only .css.
   acceptance: |-
     The list of files in dist is the same before and after (the ship shows both counts). make release-dry prints the same plan as before. make check passes.
   decided: |-
     The trust command stays as text, because a second package would need it: the sweep's.
   not: |-
-    publish.yml keeps its name. release.sh keeps its behaviour. One release core for the four repos with these scripts is the owner's question.
+    publish.yml keeps its name. release.sh keeps its behaviour. release-plan.ts, release-notes.ts and git.ts: row sw-bum-release-tool replaces them with the tool of basalt-config, so no change and no test for them here.

@@ -1,0 +1,31 @@
+title: "The release scripts come from basalt-config instead of a copy"
+kind: chore
+prio: 0
+paths:
+  - "scripts"
+  - "Makefile"
+  - ".github/workflows/release.yml"
+  - "AGENTS.md"
+after:
+  - "sw-bum-scripts"
+needs:
+  - "basalt-server:sw-pkg-release-core"
+gates:
+  - release: "basalt-config@>=2.1.0"
+facts:
+  why: |-
+    Four repos carry the same git.ts, release-plan.ts, release-notes.ts and release.sh, about 540 lines each. basalt-config now ships them once, with the tests this repo lacks.
+  what: |-
+    scripts/git.ts, scripts/release-plan.ts, scripts/release-notes.ts, scripts/release.sh and scripts/release.test.ts, Makefile (release, release-dry), .github/workflows/release.yml (the plan step), AGENTS.md, package.json (the basalt-config pins).
+  change: |-
+    Take the basalt-config release that ships the bin. Delete the copies and call basalt-release from the Makefile and release.yml, after a frozen install in both. scripts/fragments.test.ts imports parseFragment from the package.
+  acceptance: |-
+    - make release-dry PKG=basalt-ui-mail prints the same version, commits and notes before and after; quote both.
+    - git grep finds no caller of a deleted file. State the lines removed (about 590).
+    - make check passes. No release is made as a proof.
+  evidence: |-
+    Every copy was read by a hunter and a second reader on 2026-12-25; nothing was run. Re-check each line before acting and leave out what no longer holds.
+  decided: |-
+    One owner for the release rule: the sweep's.
+  not: |-
+    publish.yml keeps its name and place: npm trusts that file. release-pack.sh, npm-bootstrap.sh and the fragments stay as they are.
