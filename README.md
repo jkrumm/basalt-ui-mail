@@ -2,7 +2,7 @@
 
 A mail client frontend for React in the [Basalt UI](https://basalt-ui.com) look. It draws mail from a source you plug in; it is no mail server and stores no mail.
 
-`basalt-ui-mail` 0.1.0 gives your server the mail types, the search query parser, an HTTP mail source and the routes that serve one. The React UI (inbox, conversation, composer) is planned and not in this release.
+`basalt-ui-mail` 0.1.0 gives your server the mail types, the search query parser, an HTTP mail source and the routes that serve one. The list, conversation, context column and composer are exported from `basalt-ui-mail/react`; the assembled mail page is not in this release yet.
 
 ## Entry points
 

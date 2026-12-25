@@ -60,6 +60,12 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@tanstack/react-hotkeys": "0.29.1",
+    "@tiptap/core": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/react": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
+    "lucide-react": "1.95.0",
     "typebox": "1.4.7"
   },
   "devDependencies": {

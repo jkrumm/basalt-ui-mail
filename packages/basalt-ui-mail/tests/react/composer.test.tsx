@@ -1,0 +1,317 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { Window } from 'happy-dom'
+import type { ReactElement } from 'react'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { notify } from 'basalt-ui'
+import { ToastHost } from 'basalt-ui/page'
+
+import { MailError, createMemorySource } from '../../src/core/index.ts'
+import type { MailSource } from '../../src/core/index.ts'
+import { Composer } from '../../src/react/index.ts'
+import type { ComposerProps } from '../../src/react/index.ts'
+import { seedMail } from '../../src/seed/index.ts'
+
+// No global DOM for the suite: this file installs a happy-dom window for its own tests and restores the globals after.
+const win = new Window({ url: 'http://localhost/' })
+const names = [
+  'document',
+  'navigator',
+  'HTMLElement',
+  'HTMLInputElement',
+  'Element',
+  'Node',
+  'Text',
+  'DocumentFragment',
+  'MouseEvent',
+  'KeyboardEvent',
+  'PointerEvent',
+  'FocusEvent',
+  'Event',
+  'CustomEvent',
+  'DOMParser',
+  'MutationObserver',
+  'ResizeObserver',
+  'Range',
+  'Selection',
+  'ShadowRoot',
+  'SVGElement',
+] as const
+const installed: Record<string, unknown> = {
+  window: win,
+  ...Object.fromEntries(names.map((name) => [name, win[name]])),
+  getComputedStyle: win.getComputedStyle.bind(win),
+  getSelection: win.getSelection.bind(win),
+  requestAnimationFrame: win.requestAnimationFrame.bind(win),
+  cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
+  innerWidth: 1280,
+  innerHeight: 800,
+  IS_REACT_ACT_ENVIRONMENT: true,
+}
+const previous = new Map<string, PropertyDescriptor | undefined>()
+
+beforeAll(() => {
+  for (const [key, value] of Object.entries(installed)) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
+  }
+})
+
+afterAll(async () => {
+  // Tiptap destroys an unmounted editor one tick later, while the window must still be there.
+  await new Promise((done) => setTimeout(done, 50))
+  for (const [key, descriptor] of previous) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else Reflect.deleteProperty(globalThis, key)
+  }
+})
+
+let roots: { root: Root; node: HTMLElement }[] = []
+
+function mount(element: ReactElement): HTMLElement {
+  const node = document.createElement('div')
+  document.body.append(node)
+  const root = createRoot(node)
+  act(() => root.render(element))
+  roots.push({ root, node })
+  return node
+}
+
+afterEach(() => {
+  unhook?.()
+  for (const { root, node } of roots) {
+    act(() => root.unmount())
+    node.remove()
+  }
+  roots = []
+})
+
+const pause = (ms: number): Promise<void> => act(() => new Promise((done) => setTimeout(done, ms)))
+
+async function until<T>(read: () => T | null | undefined | false): Promise<T> {
+  for (let i = 0; i < 500; i += 1) {
+    const found = read()
+    if (found) return found
+    await pause(10)
+  }
+  throw new Error(`never came: ${document.body.textContent}`)
+}
+
+const textOf = (node: Element): string => (node.textContent ?? '').replace(/\s+/g, ' ').trim()
+
+const buttonNamed = (label: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => textOf(button) === label,
+  )
+
+const press = async (label: string): Promise<void> => {
+  const button = await until(() => buttonNamed(label))
+  await act(async () => button.click())
+}
+
+// The toast itself is basalt-ui's (its portal needs a DOM at import time, which a shared suite does not give), so
+// the offered Undo is taken where the host receives it.
+let offered: (() => void | Promise<void>) | undefined
+let unhook: (() => void) | undefined
+
+beforeEach(() => {
+  offered = undefined
+  unhook = notify.onShow('info', (payload) => {
+    if (payload.message === 'Sending') offered = payload.undo?.revert
+  })
+})
+
+const undo = async (): Promise<void> => {
+  const revert = await until(() => offered)
+  offered = undefined
+  await act(async () => void (await revert()))
+}
+
+type EditorHandle = { commands: { insertContent: (text: string) => void }; getText: () => string }
+
+async function editor(): Promise<EditorHandle> {
+  const box = await until(() => document.querySelector('.ProseMirror'))
+  return (box as unknown as { editor: EditorHandle }).editor
+}
+
+async function type(text: string): Promise<void> {
+  const handle = await editor()
+  await act(async () => handle.commands.insertContent(text))
+}
+
+type Call = { key: string; version: number }
+
+/** The memory source with a movable clock, a lock, and every send written down. */
+async function setup(over: (source: MailSource) => Partial<MailSource> = () => ({})) {
+  let ahead = 0
+  let unlocked = true
+  const memory = createMemorySource({
+    data: seedMail({ now: new Date() }),
+    now: () => Date.now() + ahead,
+    session: () => unlocked,
+  })
+  const page = await memory.list({ lane: 'people', limit: 20 })
+  const found = await Promise.all(page.items.map((row) => memory.conversation(row.id)))
+  const conversation = found.find(
+    (item) => item.draftId === null && item.messages.some((message) => !message.outgoing),
+  )
+  if (conversation === undefined) throw new Error('the seed holds no conversation to answer')
+  const sends: Call[] = []
+  const changed = over(memory)
+  const source: MailSource = {
+    ...memory,
+    ...changed,
+    send: (id, version, key) => {
+      sends.push({ key, version })
+      return (changed.send ?? memory.send)(id, version, key)
+    },
+  }
+  return {
+    source,
+    memory,
+    conversation,
+    sends,
+    lock: (locked: boolean) => (unlocked = !locked),
+    pass: (ms: number) => (ahead += ms),
+  }
+}
+
+function open(props: Omit<ComposerProps, 'onClose'> & { onClose?: () => void }): HTMLElement {
+  return mount(
+    <>
+      <Composer onClose={() => {}} {...props} />
+      <ToastHost />
+    </>,
+  )
+}
+
+const statuses = async (source: MailSource): Promise<string[]> =>
+  (await source.outbox()).map((item) => item.status)
+
+describe('the composer', () => {
+  test('saves the draft a second after the last change, and keeps it one draft', async () => {
+    const { source, conversation } = await setup()
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    expect(await source.draft.list()).toHaveLength(0)
+    await pause(1100)
+    await type(' again')
+    await pause(1100)
+    const drafts = await source.draft.list()
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0]?.text).toBe('Hello again')
+    expect(drafts[0]?.html).toBe('<p>Hello again</p>')
+    expect(drafts[0]?.to).toHaveLength(1)
+  })
+
+  test('two presses of Send send once', async () => {
+    const { source, conversation, sends } = await setup()
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    const send = await until(() => buttonNamed('Send'))
+    await act(async () => {
+      send.click()
+      send.click()
+    })
+    await until(() => document.body.textContent?.includes('Sending'))
+    expect(sends).toHaveLength(1)
+    expect(await statuses(source)).toEqual(['queued'])
+  })
+
+  test('Undo sends nothing and reopens the draft', async () => {
+    const { source, conversation, pass } = await setup()
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await press('Send')
+    await undo()
+    await until(() => buttonNamed('Send'))
+    expect((await editor()).getText()).toBe('Hello')
+    pass(60_000)
+    expect(await statuses(source)).toEqual(['cancelled'])
+  })
+
+  test('a send after Undo takes a new key and sends once', async () => {
+    const { source, conversation, sends, pass } = await setup()
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await press('Send')
+    await undo()
+    await press('Send')
+    await until(() => sends.length === 2)
+    expect(sends[0]?.key).not.toBe(sends[1]?.key)
+    pass(60_000)
+    expect(await statuses(source)).toEqual(['cancelled', 'sent'])
+  })
+
+  test('an unlock repeats the send with the same key', async () => {
+    const { source, conversation, sends, lock } = await setup()
+    lock(true)
+    const unlock = async (): Promise<boolean> => {
+      lock(false)
+      return true
+    }
+    open({ source, mode: 'reply', conversation, unlock })
+    await type('Hello')
+    await press('Send')
+    await until(() => sends.length === 2)
+    expect(sends[0]).toEqual(sends[1]!)
+    expect(await statuses(source)).toEqual(['queued'])
+  })
+
+  test('without an unlock the draft stays and says so', async () => {
+    const { source, conversation, lock } = await setup()
+    lock(true)
+    open({ source, mode: 'reply', conversation, unlock: async () => false })
+    await type('Hello')
+    await press('Send')
+    await until(() => document.body.textContent?.includes('Unlock to send'))
+    expect(await source.draft.list()).toHaveLength(1)
+    expect(await statuses(source)).toEqual([])
+  })
+
+  test('a lost answer is looked up, not sent again', async () => {
+    const { source, conversation, sends } = await setup((memory) => ({
+      send: async (id, version, key) => {
+        await memory.send(id, version, key)
+        throw new MailError('unavailable', 'the answer was lost')
+      },
+    }))
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await press('Send')
+    await until(() => document.body.textContent?.includes('goes out once'))
+    await press('Send')
+    await until(() => document.body.textContent?.includes('Sending'))
+    expect(sends).toHaveLength(1)
+    expect(await statuses(source)).toEqual(['queued'])
+  })
+
+  test('an unconfirmed send offers no resend', async () => {
+    const { source, conversation } = await setup((memory) => ({
+      send: async (id, version, key) => ({
+        ...(await memory.send(id, version, key)),
+        status: 'unconfirmed',
+      }),
+    }))
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await press('Send')
+    await until(() => document.body.textContent?.includes('Not confirmed'))
+    expect(buttonNamed('Send')).toBeUndefined()
+    expect(document.querySelector('.ProseMirror')).toBeNull()
+  })
+
+  test('a suggestion fills the box and never sends', async () => {
+    const { source, conversation, sends } = await setup()
+    open({ source, mode: 'reply', conversation })
+    await editor()
+    await press('Draft')
+    const { text } = await source.suggest(conversation.row.id)
+    await until(() => document.querySelector('.ProseMirror')?.textContent === text)
+    await pause(1100)
+    expect(sends).toHaveLength(0)
+    expect(await statuses(source)).toEqual([])
+    expect(buttonNamed('Draft')).toBeUndefined()
+  })
+})

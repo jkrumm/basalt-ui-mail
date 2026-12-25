@@ -1,3 +1,6 @@
 # Every waived rule and every seam use in this app, one line each.
 # Written by `basalt-ui lint --stats`: commit it, never edit it by hand.
+waiver basalt/control-home packages/basalt-ui-mail/src/react/recipients.tsx -- a mail's recipient field, neither a filter nor a FormField value: no basalt-ui gap
 waiver basalt/data-primitive packages/basalt-ui-mail/src/http/sse-client.ts -- this is the fetch reader itself, UI-free and without basalt-ui; no basalt-ui gap
+waiver basalt/untrusted-markdown packages/basalt-ui-mail/src/react/editor-html.ts -- an inert parse that rewrites into the mail subset, nothing is rendered: no basalt-ui gap
+waiver basalt/untrusted-markdown packages/basalt-ui-mail/src/react/editor-html.ts -- reads the text of an inert parse, nothing is rendered: no basalt-ui gap

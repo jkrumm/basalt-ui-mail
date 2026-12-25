@@ -1,2 +1,29 @@
 /* The styles of the mail parts. The source line lets a host's Tailwind see the classes of this package. */
 @source "../";
+
+/* The editor's text box: Tailwind's preflight strips the marks a mail shows. */
+.mail-prose {
+  min-height: calc(var(--basalt-space) * 12);
+  outline: none;
+}
+
+.mail-prose :is(ul, ol) {
+  padding-inline-start: calc(var(--basalt-space) * 6);
+}
+
+.mail-prose ul {
+  list-style: disc;
+}
+
+.mail-prose ol {
+  list-style: decimal;
+}
+
+.mail-prose blockquote {
+  border-inline-start: 2px solid var(--basalt-hairline);
+  padding-inline-start: calc(var(--basalt-space) * 3);
+}
+
+.mail-prose a {
+  text-decoration: underline;
+}

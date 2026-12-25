@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'A new `Composer` component lets your app write and send mail: reply, reply all, forward and new messages, with formatting, attachments, contact suggestions, saved drafts, suggested reply text and send with Undo. It never sends a mail twice. Mount basalt-ui''s `<ToastHost />` in your app, since it carries the Undo.'
+time: 2026-12-25T21:40:00.000000+01:00
