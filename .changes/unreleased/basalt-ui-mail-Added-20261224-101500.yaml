@@ -1,4 +1,4 @@
 project: basalt-ui-mail
 kind: Added
-body: "The in-memory mail source can now write as well as read. `createMemorySource` handles actions with undo, lane/state corrections, drafts, attachments, senders, mailing lists, links, and a send that waits 10 seconds (undo cancels it). `deliver()` makes a mail arrive in demos and tests. `mailActionsConformance` holds 19 writing test cases any mail source can run."
+body: "The in-memory mail source can now write as well as read. `createMemorySource` handles actions with undo, lane/state corrections, drafts, attachments, senders, mailing lists, links, and a send that waits 10 seconds (undo cancels it). `deliver()` makes a mail arrive in demos and tests. `mailActionsConformance` holds the writing test cases any mail source can run."
 time: 2026-12-24T10:15:00.000000+01:00
