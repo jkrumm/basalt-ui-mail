@@ -225,6 +225,21 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
       equal(await blocked(), [0, 2], 'blocked again')
     },
   ],
+  [
+    'watch-stop',
+    async ({ source }) => {
+      let stopped = 0
+      let kept = 0
+      const stop = source.watch(() => (stopped += 1))
+      const keep = source.watch(() => (kept += 1))
+      stop()
+      stop()
+      await source.act(['offer'], { type: 'star' }, newKey())
+      equal(stopped, 0, 'a stopped watcher heard a change')
+      check(kept > 0, 'the other watcher no longer hears changes')
+      keep()
+    },
+  ],
   ['archive-undo', putAway('archive')],
   [
     'done-archives',

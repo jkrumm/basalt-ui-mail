@@ -13,10 +13,18 @@ export interface HttpMailSourceOptions {
   baseUrl: string
   /** Default: the global `fetch`. A host sends its credentials from here. */
   fetch?: FetchLike
+  /**
+   * The `watch` stream reconnects after this long with nothing from the server, its heartbeat included. Default:
+   * 30000; 0 turns it off. A host whose routes have heartbeats off (`heartbeatMs: 0`) or slower than this must change
+   * it.
+   */
+  idleTimeoutMs?: number
 }
 
 export const RECONNECT_MIN_MS = 1000
 export const RECONNECT_MAX_MS = 30_000
+/** Six of the routes' default heartbeats. */
+export const IDLE_TIMEOUT_MS = 30_000
 
 const CODE_OF_TYPE: Record<string, MailErrorCode> = {
   not_found: 'not-found',
@@ -76,6 +84,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 export function createHttpMailSource(options: HttpMailSourceOptions): MailSource {
   const base = options.baseUrl.replace(/\/+$/, '')
   const send: FetchLike = options.fetch ?? ((input, init) => globalThis.fetch(input, init))
+  const idleMs = options.idleTimeoutMs ?? IDLE_TIMEOUT_MS
   const listeners = new Set<{ onChange: (change: MailChange) => void }>()
   /** The one stream all watchers share. */
   let stream: AbortController | undefined
@@ -137,6 +146,7 @@ export function createHttpMailSource(options: HttpMailSourceOptions): MailSource
         await openEventStream(`${base}/watch`, {
           fetch: send,
           signal,
+          idleMs,
           onEvent: (event, data) => {
             // Only `ready` proves the server watches: a draining one answers and ends without it.
             if (event === 'ready') {

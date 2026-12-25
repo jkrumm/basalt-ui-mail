@@ -233,4 +233,76 @@ describe('the wire', () => {
     expect(await changes(source.watch)).toEqual([{ ids: null }])
     expect(attempts).toBe(3)
   })
+
+  /** An event stream that answers and then says nothing. */
+  const silent = (): Response =>
+    new Response(new ReadableStream(), { headers: { 'content-type': 'text/event-stream' } })
+
+  const reconnects: [string, () => Promise<Response>][] = [
+    ['a body that never yields', () => Promise.resolve(silent())],
+    ['an answer that never comes', () => new Promise<Response>(() => undefined)],
+  ]
+  for (const [what, first] of reconnects) {
+    test(`${what} is left after the idle limit, and reported once`, async () => {
+      const { fetch } = serve()
+      let attempts = 0
+      const source = createHttpMailSource({
+        baseUrl: BASE,
+        idleTimeoutMs: 100,
+        fetch: (input, init) => {
+          attempts += 1
+          return attempts === 1 ? first() : fetch(input, init)
+        },
+      })
+      const seen: MailChange[] = []
+      const stop = source.watch((change) => seen.push(change))
+      // Past the limit, the 1 s backoff and several more limits.
+      await Bun.sleep(1600)
+      stop()
+      expect([attempts, seen]).toEqual([2, [{ ids: null }]])
+    })
+  }
+
+  const open: [string, number, () => Partial<MailRoutesOptions>, ((r: Response) => Response)?][] = [
+    ['heartbeats alone keep the stream open past the limit', 500, () => ({ heartbeatMs: 20 })],
+    ['a limit of 0 never reconnects', 0, () => ({ heartbeatMs: 0 }), silent],
+  ]
+  for (const [name, idleTimeoutMs, routes, replace] of open) {
+    test(name, async () => {
+      const { fetch } = serve(routes())
+      let attempts = 0
+      const source = createHttpMailSource({
+        baseUrl: BASE,
+        idleTimeoutMs,
+        fetch: async (input, init) => {
+          attempts += 1
+          const response = await fetch(input, init)
+          return replace?.(response) ?? response
+        },
+      })
+      const stop = source.watch(() => undefined)
+      await Bun.sleep(1600)
+      stop()
+      expect(attempts).toBe(1)
+    })
+  }
+
+  test('only the last unsubscribe aborts the request', async () => {
+    const requested = Promise.withResolvers<AbortSignal>()
+    const source = createHttpMailSource({
+      baseUrl: BASE,
+      fetch: (_input, init) => {
+        requested.resolve(init?.signal as AbortSignal)
+        return Promise.resolve(silent())
+      },
+    })
+    const first = source.watch(() => undefined)
+    const second = source.watch(() => undefined)
+    const signal = await requested.promise
+    first()
+    first()
+    expect(signal.aborted).toBe(false)
+    second()
+    expect(signal.aborted).toBe(true)
+  })
 })
