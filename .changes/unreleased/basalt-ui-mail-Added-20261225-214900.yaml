@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'HTML mail shows in a sealed frame: `HtmlFrame`, which `ConversationView` uses for a message with `html`. It runs no script, opens links in a new tab and holds remote images back until the sender is allowed (`onShowImages`, `imageOrigin`).'
+time: 2026-12-25T21:49:00.000000+01:00

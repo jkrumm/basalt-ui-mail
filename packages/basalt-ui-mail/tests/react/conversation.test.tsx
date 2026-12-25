@@ -20,6 +20,8 @@ const installed: Record<string, unknown> = {
   Node: win.Node,
   MouseEvent: win.MouseEvent,
   Event: win.Event,
+  MutationObserver: win.MutationObserver,
+  ResizeObserver: win.ResizeObserver,
   getComputedStyle: win.getComputedStyle.bind(win),
   requestAnimationFrame: win.requestAnimationFrame.bind(win),
   cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
@@ -187,6 +189,20 @@ describe('the quoted text', () => {
     act(() => show?.click())
     expect(textOf(node)).toContain('Old line one')
     expect(buttonNamed(node, 'Hide quoted text')).toBeDefined()
+  })
+})
+
+describe('the HTML body', () => {
+  test('a message with html is framed, one without is text', () => {
+    const framed = mount(
+      view({ conversation: conversation([message('m1', { html: '<p>Rich</p>' })]) }),
+    )
+    expect(framed.querySelector('[data-slot="html-frame"]')).not.toBeNull()
+    act(() => root?.unmount())
+    container?.remove()
+    const plain = mount(view())
+    expect(plain.querySelector('[data-slot="html-frame"]')).toBeNull()
+    expect(textOf(plain)).toContain('Hello there')
   })
 })
 

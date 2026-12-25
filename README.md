@@ -61,6 +61,8 @@ console.log((await mail.list({ limit: 3 })).items)
 
 The routes check no credentials, so your host must, for example by throwing a 401 `Response` from `sourceFor`.
 
-The package does not sanitise HTML. Your server must sanitise it before a source hands out `Message.html`. The package will only frame sanitised HTML.
+The package does not sanitise HTML. Your server must sanitise it before a source hands out `Message.html`. The React parts draw it in a sealed frame that runs no script and loads nothing from outside, except the image proxy you name once a sender's images are allowed.
+
+The frame inherits your app's content security policy, which needs at least `style-src 'self' 'unsafe-inline'; img-src 'self' data: <image-proxy-origin>`.
 
 Licence: Apache-2.0.

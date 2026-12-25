@@ -15,7 +15,8 @@ Run `make check` (everything) or `make check-fast` (no package build) bare, neve
 own: each takes its own slots. `make check` installs from the lockfile, runs `bun fmt`, the step `make light`
 (`bun lint`, `basalt-ui lint`, `doctor` and `sync --check`; `bun check`, with core and seed checked again with no DOM
 and no Node types; `bun test`) and then the build. CI's `check.yml` runs `make check` and nothing else. No step
-starts a browser.
+starts a browser. After a change to `src/react/html-frame.tsx`, run `bun packages/basalt-ui-mail/tests/frame/frame.measure.ts`
+(Playwright's Chromium and WebKit): hostile mail must run no script, make no request and move no page.
 
 ## What each area may import
 

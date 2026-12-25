@@ -1,7 +1,8 @@
 /**
  * `ConversationView`: one conversation in the reader. The subject with at most one tag (`due Fri`, else `asks you`), the
  * actions (Reply with its menu, Done, Snooze, and Task where given), the earlier messages behind a count, the latest
- * message open, and the reply under the thread. A text body folds its quoted parts behind a disclosure. It takes the
+ * message open, and the reply under the thread. An HTML body shows in `HtmlFrame`; a text body folds its quoted
+ * parts behind a disclosure. It takes the
  * conversation and callbacks and fetches nothing.
  */
 import { useState } from 'react'
@@ -16,6 +17,8 @@ import { Button } from 'basalt-ui/ui/button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from 'basalt-ui/ui/menu'
 import { Tooltip } from 'basalt-ui/ui/tooltip'
 import type { Attachment, Conversation, Insight, Message } from '../core/types.js'
+import { HtmlFrame } from './html-frame.js'
+import type { HtmlFrameProps } from './html-frame.js'
 import { SnoozeMenu } from './snooze.js'
 import { named } from './text.js'
 
@@ -37,8 +40,14 @@ export type ConversationViewProps = {
   more?: ReactNode
   /** The reply under the thread: its buttons, or an open composer. */
   reply?: ReactNode
-  /** Draws a message's body in place of the text body, the sanitised HTML say. */
+  /** Draws a message's body in place of the built-in one. */
   renderBody?: ((message: Message) => ReactNode) | undefined
+  /** Asks the source for the images of a message's sender. Without it blocked images have no button. */
+  onShowImages?: ((message: Message) => void) | undefined
+  /** The origin of the source's image proxy. Without it no remote image loads in an HTML body. */
+  imageOrigin?: string | undefined
+  /** A key pressed over an HTML body. Without it the key is dispatched on the frame element. */
+  onKey?: HtmlFrameProps['onKey']
   /** The clock for the snooze presets. Default the current time. */
   now?: Date | number | undefined
 }
@@ -147,7 +156,31 @@ function TextBody({ message }: { message: Message }): ReactElement {
   )
 }
 
-function mailOf(message: Message, renderBody: ConversationViewProps['renderBody']): MailMessage {
+type BodyProps = Pick<
+  ConversationViewProps,
+  'renderBody' | 'onShowImages' | 'imageOrigin' | 'onKey'
+>
+
+function bodyOf(
+  message: Message,
+  { renderBody, onShowImages, imageOrigin, onKey }: BodyProps,
+): ReactNode {
+  if (renderBody) return renderBody(message)
+  if (message.html === null) return <TextBody message={message} />
+  return (
+    <HtmlFrame
+      key={message.id}
+      html={message.html}
+      title={`Message from ${named(message.from.name) ?? message.from.address}`}
+      blockedImages={message.blockedImages}
+      onShowImages={onShowImages && (() => onShowImages(message))}
+      imageOrigin={imageOrigin}
+      onKey={onKey}
+    />
+  )
+}
+
+function mailOf(message: Message, body: BodyProps): MailMessage {
   const to = message.to.map((entry) => named(entry.name) ?? entry.address)
   return {
     id: message.id,
@@ -155,7 +188,7 @@ function mailOf(message: Message, renderBody: ConversationViewProps['renderBody'
     to: to.length > 0 ? `to ${to.join(', ')}` : undefined,
     at: new Date(message.at),
     body: message.text,
-    content: renderBody ? renderBody(message) : <TextBody message={message} />,
+    content: bodyOf(message, body),
     attachments: message.attachments.map(fileOf),
   }
 }
@@ -184,6 +217,9 @@ export function ConversationView({
   more,
   reply,
   renderBody,
+  onShowImages,
+  imageOrigin,
+  onKey,
   now,
 }: ConversationViewProps): ReactElement {
   const f = useFormat()
@@ -263,7 +299,9 @@ export function ConversationView({
         <MailThread
           key={`${row.id}:${latest.id}`}
           label={subject}
-          messages={shown.map((message) => mailOf(message, renderBody))}
+          messages={shown.map((message) =>
+            mailOf(message, { renderBody, onShowImages, imageOrigin, onKey }),
+          )}
           reply={reply}
         />
       )}
