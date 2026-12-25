@@ -12,12 +12,12 @@ facts:
   what: |-
     Read at 3b18ab2. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
     scripts/npm-bootstrap.sh, named in scripts/release.sh:136 and AGENTS.md:47.
-    packages/basalt-ui-mail/scripts/copy-assets.mjs:1-18 and :35, packages/basalt-ui-mail/tsup.config.ts:4-6 and :15-18, and in the entry list on line 7 only the '!src/**/*.d.ts' pattern (the entry itself and the test exclusion stay).
+    packages/basalt-ui-mail/scripts/copy-assets.mjs:1-17 (the header; the imports from line 18 stay) and the .css.d.ts and .json cases of :35, packages/basalt-ui-mail/tsup.config.ts:4-6 and :15-18, and in the entry list on line 7 only the '!src/**/*.d.ts' pattern (the entry itself and the test exclusion stay).
   change: |-
-    Delete them. Keep the npm trust command in one line of AGENTS.md and let release.sh name that line. Copy only .css.
+    Delete them. In AGENTS.md one bullet replaces line 47 with the setup for a package name npm does not have yet: `npm login`, publish an empty 0.0.0 placeholder under that name (npm trusts a publisher only on a package that exists), then `npm trust github <package> --repo <owner>/<repo> --file publish.yml --allow-publish --yes` (npm 11.15 or later), and release within two days or npm drops the publisher. The message at release.sh:136 points to that bullet. Copy only .css, and let the script's last log line say so.
   acceptance: |-
     The list of files in dist is the same before and after (the ship shows both counts). make release-dry PKG=basalt-ui-mail prints the same plan as before. make check passes.
   decided: |-
-    The trust command stays as text, because a second package would need it: the sweep's.
+    The npm setup stays as text, because a second package would need it: the sweep's.
   not: |-
     publish.yml keeps its name. release.sh keeps its behaviour. release-plan.ts, release-notes.ts and git.ts: row sw-bum-release-tool replaces them with the tool of basalt-config, so no change and no test for them here.
