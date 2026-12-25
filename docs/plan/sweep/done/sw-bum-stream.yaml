@@ -6,6 +6,8 @@ paths:
   - "packages/basalt-ui-mail/src/http/client.ts"
   - "packages/basalt-ui-mail/src/core/conformance-actions.ts"
   - "packages/basalt-ui-mail/tests/core/http.test.ts"
+issue: 10788
+outcome: done
 facts:
   why: |-
     The server writes a heartbeat every 5 s, but the client drops comments and has no idle limit. A connection that dies without closing leaves the read pending: no reconnect, and the list stays old without a sign. Read from the code, not reproduced. No app calls the client yet, so it can go out before the first one mounts it. No test fails either if the function that watch returns does nothing.
