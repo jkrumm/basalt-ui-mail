@@ -18,7 +18,7 @@ facts:
   what: |-
     scripts/git.ts, scripts/release-plan.ts, scripts/release-notes.ts, scripts/release.sh and scripts/release.test.ts, Makefile (release, release-dry), .github/workflows/release.yml (the plan step), AGENTS.md, package.json (the basalt-config pins).
   change: |-
-    Take the basalt-config release that ships the bin. Delete the copies and call basalt-release from the Makefile and release.yml, after a frozen install in both. scripts/fragments.test.ts imports parseFragment from the package.
+    Take the basalt-config release that ships the bin. Delete the copies and call basalt-release from the Makefile and release.yml, after a frozen install in both. scripts/fragments.test.ts imports parseFragment from basalt-config/release-notes.
   acceptance: |-
     - make release-dry PKG=basalt-ui-mail prints the same version, commits and notes before and after; quote both.
     - git grep finds no caller of a deleted file. State the lines removed (about 590).

@@ -12,7 +12,7 @@ facts:
   what: |-
     Read at 3b18ab2. Every line was judged by a second reader (sweep of 2026-12-24); re-check each one before acting, and leave out what no longer holds.
     scripts/npm-bootstrap.sh, named in scripts/release.sh:136 and AGENTS.md:47.
-    packages/basalt-ui-mail/scripts/copy-assets.mjs:1-18 and :35, packages/basalt-ui-mail/tsup.config.ts:4-7 and :15-18.
+    packages/basalt-ui-mail/scripts/copy-assets.mjs:1-18 and :35, packages/basalt-ui-mail/tsup.config.ts:4-6 and :15-18, and in the entry list on line 7 only the '!src/**/*.d.ts' pattern (the entry itself and the test exclusion stay).
   change: |-
     Delete them. Keep the npm trust command in one line of AGENTS.md and let release.sh name that line. Copy only .css.
   acceptance: |-
