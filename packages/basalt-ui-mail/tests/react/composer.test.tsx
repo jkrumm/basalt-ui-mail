@@ -287,6 +287,29 @@ describe('the composer', () => {
     expect(await statuses(source)).toEqual(['queued'])
   })
 
+  test('an edit after a lost answer is not passed off as sent', async () => {
+    const warnings: string[] = []
+    const off = notify.onShow('warning', (payload) => warnings.push(payload.message))
+    const { source, conversation, sends } = await setup((memory) => ({
+      send: async (id, version, key) => {
+        await memory.send(id, version, key)
+        throw new MailError('unavailable', 'the answer was lost')
+      },
+    }))
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await press('Send')
+    await until(() => document.body.textContent?.includes('goes out once'))
+    await type(' and more')
+    await press('Send')
+    await until(() => document.body.textContent?.includes('Sending'))
+    await until(() => warnings.includes('Your edit is not in this mail'))
+    off()
+    expect(sends).toHaveLength(1)
+    await undo()
+    expect((await editor()).getText()).toBe('Hello and more')
+  })
+
   test('an unconfirmed send offers no resend', async () => {
     const { source, conversation } = await setup((memory) => ({
       send: async (id, version, key) => ({

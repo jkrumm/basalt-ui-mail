@@ -348,8 +348,9 @@ function ComposerForm({
       const text = typed.current[field].trim()
       if (text === '') continue
       const parsed = parseAddress(text)
-      if (parsed === null) return text
+      // Refused once: the next send goes without it.
       typed.current[field] = ''
+      if (parsed === null) return text
       const chosen = latest.current[field]
       if (!chosen.some((entry) => entry.address === parsed.address)) {
         change({ [field]: [...chosen, parsed] })
@@ -381,6 +382,10 @@ function ComposerForm({
           item.status !== 'failed',
       )
       if (queued !== undefined) {
+        // It goes out as it was sent. An edit since then is not in it, which the owner must know while Undo is open.
+        if (intent.current === null) {
+          notify('warning', { message: 'Your edit is not in this mail', autoClose: false })
+        }
         track(queued)
         return
       }

@@ -72,9 +72,11 @@ export function Recipients({
       // An address typed in full and left in the field is taken, not dropped.
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        // Text that is no address stays noted, so that a send says so.
         const parsed = parseAddress(typed.current)
+        if (parsed === null) return
         keep('')
-        if (parsed === null || value.some((entry) => entry.address === parsed.address)) return
+        if (value.some((entry) => entry.address === parsed.address)) return
         onChange([...value, parsed])
       }}
     >
