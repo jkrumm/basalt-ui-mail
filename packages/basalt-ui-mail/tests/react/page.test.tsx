@@ -506,6 +506,37 @@ describe('the mail page', () => {
     expect(listed()).toHaveLength(2)
   })
 
+  test('a failed reply opened and discarded is not asked for again', async () => {
+    const memory = createMemorySource({ data: seedMail({ now: new Date() }) })
+    const row = at((await memory.list({ state: 'todo' })).items, 0)
+    const draft = await memory.draft.save({
+      accountId: row.accountId,
+      conversationId: row.id,
+      mode: 'reply',
+      to: [row.from],
+      cc: [],
+      bcc: [],
+      subject: row.subject,
+      html: '<p>Yes, gladly</p>',
+      text: 'Yes, gladly',
+      attachments: [],
+    })
+    const item = { id: 'o1', draftId: draft.id, subject: draft.subject } as OutboxItem
+    open({ source: { ...memory, outbox: async () => [{ ...item, status: 'failed' }] } })
+    await press('Open draft')
+    await opened(row)
+    await until(() => document.querySelector('.ProseMirror')?.textContent === 'Yes, gladly')
+    await press('Discard draft')
+    await until(() => document.querySelector('.ProseMirror')?.textContent === '')
+    await press('Write')
+    await until(() => textOf(document.body).includes('New mail'))
+    await press('Discard draft')
+    await opened(row)
+    await until(() => document.querySelector(`${MAIL} .ProseMirror, ${MAIL} [role="alert"]`))
+    await pause(50)
+    expect(textOf(document.body)).not.toContain('could not be read')
+  })
+
   test('a mail that is gone says so', async () => {
     const { source } = await setup()
     open({ source, location: { tab: 'inbox', conversation: 'nowhere' } })

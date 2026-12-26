@@ -287,6 +287,7 @@ function Screen(props: MailPageProps): ReactElement {
             id={openId}
             source={source}
             resumed={resumed?.conversationId === openId ? resumed : null}
+            onResumed={() => setResumed(null)}
             writes={writes}
             unlock={unlock}
             imageOrigin={imageOrigin}
@@ -438,6 +439,8 @@ type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'no
   id: string
   /** The draft the reply box opens in place of the newest one. */
   resumed: Draft | null
+  /** The reply box has that draft: a later opening of the mail starts from the newest one again. */
+  onResumed: () => void
   writes: MailWrites
   onDone: (row: ConversationRow) => void
   onSnooze: (row: ConversationRow, until: string) => void
@@ -488,6 +491,7 @@ function OpenMail({
   conversation,
   source,
   resumed,
+  onResumed,
   writes,
   unlock,
   imageOrigin,
@@ -509,6 +513,12 @@ function OpenMail({
       setAnswer({ mode: resumed.mode, draftId: resumed.id, asked: true, round: answer.round + 1 })
     }
   }
+
+  const settleResumed = useRef(onResumed)
+  settleResumed.current = onResumed
+  useEffect(() => {
+    if (resumed !== null) settleResumed.current()
+  }, [resumed])
 
   const reply = (mode: ReplyMode): void => {
     if (mode === answer.mode) {
