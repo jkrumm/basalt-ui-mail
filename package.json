@@ -13,7 +13,7 @@
     "lint": "basalt-ui lint",
     "lint:basalt": "bun lint --no-script --report-unused-disable-directives-severity=error . && basalt-ui lint --no-oxlint && basalt-ui doctor && basalt-ui sync --check",
     "typecheck": "bun --filter '*' typecheck",
-    "test": "bun test",
+    "test": "bun test --isolate",
     "build": "bun --filter basalt-ui-mail build",
     "check": "make check"
   },

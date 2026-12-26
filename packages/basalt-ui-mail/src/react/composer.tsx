@@ -8,7 +8,6 @@
  */
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactElement } from 'react'
-import { useHotkey } from '@tanstack/react-hotkeys'
 import { Paperclip, PenLine, Send, Trash2, X } from 'lucide-react'
 import { notify } from 'basalt-ui'
 import { useFormat } from 'basalt-ui/core/format'
@@ -32,6 +31,7 @@ import { freshDraft, originalOf } from './draft.js'
 import type { DraftMode } from './draft.js'
 import { textToHtml } from './editor-html.js'
 import { newKey } from './key.js'
+import { useMailKey } from './keys.js'
 import { Recipients, parseAddress } from './recipients.js'
 import { trackSend } from './send.js'
 import type { SendOutcome } from './send.js'
@@ -517,7 +517,8 @@ function ComposerForm({
     }
   }
 
-  useHotkey('D', () => void suggest(), { enabled: canSuggest, ignoreInputs: true })
+  const box = useRef<HTMLDivElement>(null)
+  useMailKey('draft', canSuggest ? () => void suggest() : undefined, box, { anywhere: true })
 
   // What was typed is saved when the composer goes, and a mail already queued is followed to its end.
   const leave = useRef(autosave)
@@ -582,7 +583,12 @@ function ComposerForm({
   )
 
   return (
-    <div data-slot="composer" className="flex min-w-0 flex-col gap-3" onKeyDownCapture={onKeyDown}>
+    <div
+      ref={box}
+      data-slot="composer"
+      className="flex min-w-0 flex-col gap-3"
+      onKeyDownCapture={onKeyDown}
+    >
       {expanded ? (
         <div ref={recipientFields} className="flex min-w-0 flex-col gap-2">
           {draft.mode === 'new' && accounts.length > 1 && (

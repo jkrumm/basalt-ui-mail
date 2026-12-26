@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: "The whole mail inbox now works from the keyboard (press ? to list the keys), and a wrong verdict on a mail can be corrected from a new More menu: move it elsewhere, mark it unread, star it, or move it to trash or spam, and undo any of these. Inside basalt-ui's `AppShell`, pass `keyboardHelp={false}` to `MailPage`."
+time: 2026-12-26T13:00:00.000000+01:00

@@ -14,6 +14,7 @@ import type { Action, ConversationRow, Link, Sender } from '../core/types.js'
 import { MAIL, listQuery } from '../queries/index.js'
 import type { Listing } from '../queries/index.js'
 import { newKey } from './key.js'
+import type { Verdict } from './more.js'
 
 export type MailTab = 'inbox' | 'waiting' | 'snoozed' | 'reading' | 'done'
 
@@ -24,6 +25,16 @@ const LISTINGS: Record<MailTab, readonly [Listing, Listing?]> = {
   snoozed: [{ state: 'snoozed' }],
   reading: [{ lane: 'reading' }],
   done: [{ state: 'done' }],
+}
+
+/** Whether a tab lists a mail of this lane and state. */
+export function lists(tab: MailTab, row: Pick<ConversationRow, 'lane' | 'state'>): boolean {
+  return LISTINGS[tab].some(
+    (listing) =>
+      listing !== undefined &&
+      (listing.lane === undefined || listing.lane === row.lane) &&
+      (listing.state === undefined || listing.state === row.state),
+  )
 }
 
 /** Reads again what a change at the source touched. */
@@ -108,10 +119,12 @@ export type MailWrites = {
   /** Writes at once and offers Undo. `leaves`: the row goes from the lists before the source answers. */
   settle: (
     row: ConversationRow,
-    action: Action,
+    change: Action | Verdict,
     toast: { done: string; failed: string },
     options: { leaves: boolean; onUndone: () => void },
   ) => Promise<void>
+  /** Takes back the last settled write; false where there is none. */
+  undoLast: () => boolean
   read: (id: string) => void
   task: ((row: ConversationRow) => Promise<void>) | undefined
   route: (address: string, route: NonNullable<Sender['route']>) => Promise<void>
@@ -126,6 +139,9 @@ export function useWrites(
   /** Tasks made whose link the source has not taken yet, so a second try makes no second task. */
   const made = useRef(new Map<string, MailTask>())
   const making = useRef(new Set<string>())
+  /** The way back from the last write, and how many writes there were: an older one never becomes the last. */
+  const last = useRef<(() => Promise<void>) | null>(null)
+  const writes = useRef(0)
 
   const drop = async (id: string): Promise<void> => {
     const lists = { queryKey: [MAIL, 'list'] }
@@ -159,11 +175,24 @@ export function useWrites(
   }
 
   return {
-    settle: async (row, action, toast, { leaves, onUndone }) => {
+    settle: async (row, change, toast, { leaves, onUndone }) => {
+      writes.current += 1
+      const write = writes.current
+      last.current = null
       try {
         if (leaves) await drop(row.id)
-        const { undo } = await source.act([row.id], action, newKey())
+        const { undo } =
+          'type' in change
+            ? await source.act([row.id], change, newKey())
+            : await source.classify([row.id], change, newKey())
+        const key = `mail-act-${write}`
+        // The toast and the key `z` share one way back, which runs once.
+        let undone = false
         const revert = async (): Promise<void> => {
+          if (undone) return
+          undone = true
+          if (last.current === revert) last.current = null
+          notify.dismiss(key)
           try {
             await source.undo(undo)
             onUndone()
@@ -171,11 +200,19 @@ export function useWrites(
             notify('error', { message: 'Could not undo' })
           }
         }
-        notify('success', { message: toast.done, undo: { revert } })
+        if (write === writes.current) last.current = revert
+        notify('success', { message: toast.done, key, undo: { revert } })
       } catch {
         notify('error', { message: toast.failed })
         await client.invalidateQueries({ queryKey: [MAIL] })
       }
+    },
+
+    undoLast: () => {
+      const revert = last.current
+      if (revert === null) return false
+      void revert()
+      return true
     },
 
     read: (id) => {

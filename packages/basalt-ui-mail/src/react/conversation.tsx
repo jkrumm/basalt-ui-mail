@@ -19,6 +19,8 @@ import { Tooltip } from 'basalt-ui/ui/tooltip'
 import type { Attachment, Conversation, Insight, Message } from '../core/types.js'
 import { HtmlFrame } from './html-frame.js'
 import type { HtmlFrameProps } from './html-frame.js'
+import { keyed } from './keys.js'
+import type { MailKey } from './keys.js'
 import { SnoozeMenu } from './snooze.js'
 import { named } from './text.js'
 
@@ -51,6 +53,11 @@ export type ConversationViewProps = {
   onKey?: HtmlFrameProps['onKey']
   /** The clock for the snooze presets. Default the current time. */
   now?: Date | number | undefined
+  /** Names the mail keys in the tooltips, for a caller that binds them. */
+  keys?: boolean | undefined
+  /** Controls the snooze menu. Omit it and the view holds it. */
+  snoozing?: boolean | undefined
+  onSnoozingChange?: ((open: boolean) => void) | undefined
   /** The level of the subject's heading; 2 below a page's own title. Default 1. */
   headingLevel?: 1 | 2 | undefined
 }
@@ -225,10 +232,20 @@ export function ConversationView({
   onKey,
   now,
   headingLevel = 1,
+  keys = false,
+  snoozing: heldSnoozing,
+  onSnoozingChange,
 }: ConversationViewProps): ReactElement {
   const f = useFormat()
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [snoozing, setSnoozing] = useState(false)
+  const [ownSnoozing, setOwnSnoozing] = useState(false)
+  const snoozing = heldSnoozing ?? ownSnoozing
+  const setSnoozing = (open: boolean): void => {
+    setOwnSnoozing(open)
+    onSnoozingChange?.(open)
+  }
+  const tip = (label: string, key: MailKey, button: ReactElement): ReactElement =>
+    keys ? <Tooltip label={keyed(label, key)}>{button}</Tooltip> : button
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
 
   const { row, messages } = conversation
@@ -249,11 +266,15 @@ export function ConversationView({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" onClick={() => onReply('reply')}>
-          Reply
-        </Button>
+        {tip(
+          'Reply',
+          'reply',
+          <Button variant="primary" onClick={() => onReply('reply')}>
+            Reply
+          </Button>,
+        )}
         <Menu>
-          <Tooltip label="Reply options">
+          <Tooltip label={keys ? keyed('Reply options', 'replyAll', 'forward') : 'Reply options'}>
             <span className="inline-flex">
               <MenuTrigger render={<Button variant="secondary" aria-label="Reply options" />}>
                 <Chevron />
@@ -267,27 +288,36 @@ export function ConversationView({
             <MenuItem onClick={() => onReply('forward')}>Forward</MenuItem>
           </MenuContent>
         </Menu>
-        {onDone !== undefined && (
-          <Button variant="secondary" onClick={onDone}>
-            Done
-          </Button>
-        )}
-        {onSnooze !== undefined && (
-          <Button
-            variant="secondary"
-            ref={setAnchor}
-            aria-haspopup="dialog"
-            aria-expanded={snoozing}
-            onClick={() => setSnoozing(true)}
-          >
-            Snooze
-          </Button>
-        )}
-        {onTask !== undefined && (
-          <Button variant="secondary" onClick={onTask}>
-            Task
-          </Button>
-        )}
+        {onDone !== undefined &&
+          tip(
+            'Done',
+            'done',
+            <Button variant="secondary" onClick={onDone}>
+              Done
+            </Button>,
+          )}
+        {onSnooze !== undefined &&
+          tip(
+            'Snooze',
+            'snooze',
+            <Button
+              variant="secondary"
+              ref={setAnchor}
+              aria-haspopup="dialog"
+              aria-expanded={snoozing}
+              onClick={() => setSnoozing(true)}
+            >
+              Snooze
+            </Button>,
+          )}
+        {onTask !== undefined &&
+          tip(
+            'Task',
+            'task',
+            <Button variant="secondary" onClick={onTask}>
+              Task
+            </Button>,
+          )}
         {more}
       </div>
       {onSnooze !== undefined && (

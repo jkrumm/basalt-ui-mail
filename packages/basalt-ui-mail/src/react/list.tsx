@@ -11,6 +11,7 @@ import { MailList } from 'basalt-ui/cards'
 import { Tooltip } from 'basalt-ui/ui/tooltip'
 import { VirtualList } from 'basalt-ui/ui/virtual-list'
 import type { ConversationRow } from '../core/types.js'
+import { keyed } from './keys.js'
 import { named as text } from './text.js'
 
 export type ConversationListProps = {
@@ -34,6 +35,8 @@ export type ConversationListProps = {
   phase?: MailListProps['phase']
   /** The cause shown when there are no rows; `MailList`'s own text when omitted. */
   emptyText?: string | undefined
+  /** Names the mail keys in the tooltips, for a caller that binds them. */
+  keys?: boolean | undefined
 }
 
 type RowAction = NonNullable<MailListProps['actions']>[number]
@@ -86,14 +89,18 @@ function iconAction(label: string, paths: ReactNode): IconComponent {
   }
 }
 
-const DoneIcon = iconAction('Done', <path d="M20 6 9 17l-5-5" />)
-const SnoozeIcon = iconAction(
-  'Snooze',
+const DONE = <path d="M20 6 9 17l-5-5" />
+const SNOOZE = (
   <>
     <circle cx="12" cy="13" r="8" />
     <path d="M12 9v4l2.5 2.5" />
-  </>,
+  </>
 )
+const ICONS = { done: iconAction('Done', DONE), snooze: iconAction('Snooze', SNOOZE) }
+const KEYED_ICONS = {
+  done: iconAction(keyed('Done', 'done'), DONE),
+  snooze: iconAction(keyed('Snooze', 'snooze'), SNOOZE),
+}
 
 export function ConversationList({
   label = 'Conversations',
@@ -108,17 +115,19 @@ export function ConversationList({
   now,
   phase,
   emptyText,
+  keys = false,
 }: ConversationListProps): ReactElement {
+  const icons = keys ? KEYED_ICONS : ICONS
   const inbox = groups === 'inbox'
   const ordered = inbox ? [...rows.filter(isToDo), ...rows.filter((row) => !isToDo(row))] : rows
   const groupById = new Map(rows.map((row) => [row.id, isToDo(row) ? TODO : NEW] as const))
   const actions: RowAction[] = []
   if (onDone) {
-    actions.push({ id: 'done', label: 'Done', icon: DoneIcon, run: (item) => onDone(item.id) })
+    actions.push({ id: 'done', label: 'Done', icon: icons.done, run: (item) => onDone(item.id) })
   }
   if (onSnooze) {
     const run: RowAction['run'] = (item) => onSnooze(item.id)
-    actions.push({ id: 'snooze', label: 'Snooze', icon: SnoozeIcon, run })
+    actions.push({ id: 'snooze', label: 'Snooze', icon: icons.snooze, run })
   }
 
   return (

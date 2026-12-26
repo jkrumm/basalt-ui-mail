@@ -5,7 +5,7 @@
  * `<ToastHost />` once, which carries every Undo.
  */
 import { useEffect, useRef, useState } from 'react'
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode, RefObject } from 'react'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Mail, SquarePen } from 'lucide-react'
 import { externalField, notify, useNow } from 'basalt-ui'
@@ -30,10 +30,14 @@ import { Composer } from './composer.js'
 import { ContextColumn } from './context.js'
 import { ConversationView } from './conversation.js'
 import type { ReplyMode } from './conversation.js'
+import { HelpSheet } from './help.js'
+import { keyOrigin, useMailKey } from './keys.js'
 import { ConversationList } from './list.js'
+import { MoreMenu } from './more.js'
+import type { MoreAct, Verdict } from './more.js'
 import { SnoozeMenu } from './snooze.js'
 import { named } from './text.js'
-import { useFeed, useWatch, useWrites } from './use-mail.js'
+import { lists, useFeed, useWatch, useWrites } from './use-mail.js'
 import type { MailTab, MailTask, MailWrites } from './use-mail.js'
 
 /** Where the owner is: what a host keeps in its address. */
@@ -59,6 +63,11 @@ export type MailPageProps = {
   imageOrigin?: string | undefined
   /** The reading clock. Default the current time. */
   now?: Date | number | undefined
+  /**
+   * Binds `?` to the page's own list of keys. Default true. A host inside basalt-ui's `AppShell` passes false: the
+   * shell's shortcut list shows them.
+   */
+  keyboardHelp?: boolean | undefined
 }
 
 const TABS: { value: MailTab; label: string; empty: string }[] = [
@@ -70,6 +79,14 @@ const TABS: { value: MailTab; label: string; empty: string }[] = [
 ]
 
 const MINUTE_MS = 60_000
+
+const TOASTS: Record<MoreAct['type'], [done: string, failed: string]> = {
+  unread: ['Marked unread', 'Not marked'],
+  star: ['Starred', 'Not starred'],
+  unstar: ['Star removed', 'Star not removed'],
+  trash: ['Moved to trash', 'Not moved'],
+  spam: ['Marked as spam', 'Not marked'],
+}
 
 /** A MailError other than `unavailable` is an answer: asking again changes nothing. */
 const retry = (count: number, error: unknown): boolean =>
@@ -121,7 +138,7 @@ function useLocation({
 }
 
 function Screen(props: MailPageProps): ReactElement {
-  const { source, unlock, createTask, imageOrigin } = props
+  const { source, unlock, createTask, imageOrigin, keyboardHelp = true } = props
   const [location, go] = useLocation(props)
   const { tab, conversation: openId, query } = location
   const minute = useNow(MINUTE_MS)
@@ -133,6 +150,7 @@ function Screen(props: MailPageProps): ReactElement {
   const [resumed, setResumed] = useState<Draft | null>(null)
   const [snoozing, setSnoozing] = useState<{ row: ConversationRow; anchor: Element | null }>()
   const [snoozeOpen, setSnoozeOpen] = useState(false)
+  const [help, setHelp] = useState(false)
 
   // A move of the host's own, such as its Back button, leaves a new mail too.
   const place = JSON.stringify([tab, openId])
@@ -171,8 +189,12 @@ function Screen(props: MailPageProps): ReactElement {
    * Settles a mail. The open one gives way to the next in the list. An Undo brings it back, and reopens it only for an
    * owner who has not moved since.
    */
-  const settle = (row: ConversationRow, action: Action, toast: [string, string]): void => {
-    const leaves = !(tab === 'snoozed' && action.type === 'snooze')
+  const settle = (
+    row: ConversationRow,
+    change: Action | Verdict,
+    toast: [string, string],
+    leaves = true,
+  ): void => {
     const moves = leaves && writing === null && row.id === openId
     const at = rows.findIndex((entry) => entry.id === row.id)
     const left = { ...location, conversation: at === -1 ? undefined : rows[at + 1]?.id }
@@ -181,7 +203,7 @@ function Screen(props: MailPageProps): ReactElement {
       const now = latest.current
       if (moves && now.writing === null && samePlace(now.location, left)) now.open(row.id)
     }
-    void writes.settle(row, action, { done: toast[0], failed: toast[1] }, { leaves, onUndone })
+    void writes.settle(row, change, { done: toast[0], failed: toast[1] }, { leaves, onUndone })
   }
   // A lane without states has no Done of its own: what is read there leaves the inbox.
   const done = (row: ConversationRow): void =>
@@ -190,7 +212,45 @@ function Screen(props: MailPageProps): ReactElement {
       'Not done',
     ])
   const snooze = (row: ConversationRow, until: string): void =>
-    settle(row, { type: 'snooze', until }, ['Snoozed', 'Not snoozed'])
+    settle(row, { type: 'snooze', until }, ['Snoozed', 'Not snoozed'], tab !== 'snoozed')
+  const move = (row: ConversationRow, verdict: Verdict, label: string): void => {
+    const lane = verdict.lane ?? row.lane
+    // Only the lane people carries a state; a mail that enters it without one is new.
+    const next = { lane, state: lane === 'people' ? (verdict.state ?? row.state ?? 'new') : null }
+    settle(row, verdict, [`Moved to ${label}`, 'Not moved'], !lists(tab, next))
+  }
+  const apply = (row: ConversationRow, act: MoreAct): void =>
+    settle(row, act, TOASTS[act.type], act.type === 'trash' || act.type === 'spam')
+
+  /** `j` and `k`: from the row the focus is on, else from the open mail, as the list moves its focus. */
+  const step = (by: 1 | -1, event: KeyboardEvent): boolean => {
+    const focused = keyOrigin(event)?.getAttribute('data-mail-open')
+    const from = rows.findIndex((entry) => entry.id === (focused ?? openId))
+    const next = rows[from === -1 ? 0 : from + by]
+    if (next === undefined) {
+      if (by === 1 && feed.hasMore) feed.loadMore()
+      return false
+    }
+    open(next.id)
+    listPane.current
+      ?.querySelector(`[data-mail-open="${CSS.escape(next.id)}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+    return true
+  }
+  useMailKey('next', (event) => step(1, event), root)
+  useMailKey('previous', (event) => step(-1, event), root)
+  useMailKey(
+    'open',
+    () => {
+      const first = rows[0]
+      if (openId !== undefined || writing !== null || first === undefined) return false
+      open(first.id)
+      return true
+    },
+    root,
+  )
+  useMailKey('undo', () => writes.undoLast(), root)
+  useMailKey('help', keyboardHelp ? () => setHelp(true) : undefined, root)
 
   const rowAction = (run: (row: ConversationRow) => void) => (id: string) => {
     const row = rows.find((entry) => entry.id === id)
@@ -230,6 +290,7 @@ function Screen(props: MailPageProps): ReactElement {
         label={label}
         groups={tab === 'inbox' ? 'inbox' : 'none'}
         activeId={writing === null ? openId : null}
+        keys
         onOpen={(id) => open(id)}
         onDone={tab === 'done' ? undefined : rowAction(done)}
         onSnooze={
@@ -295,6 +356,9 @@ function Screen(props: MailPageProps): ReactElement {
             now={now}
             onDone={done}
             onSnooze={snooze}
+            onMove={move}
+            onAct={apply}
+            page={root}
           />
         </Pane>
       )
@@ -357,6 +421,7 @@ function Screen(props: MailPageProps): ReactElement {
           detail={detail}
         />
       </Page>
+      {keyboardHelp && <HelpSheet open={help} onOpenChange={setHelp} />}
     </div>
   )
 }
@@ -445,6 +510,10 @@ type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'no
   writes: MailWrites
   onDone: (row: ConversationRow) => void
   onSnooze: (row: ConversationRow, until: string) => void
+  onMove: (row: ConversationRow, verdict: Verdict, label: string) => void
+  onAct: (row: ConversationRow, act: MoreAct) => void
+  /** The page's root: its keys rest outside it. */
+  page: RefObject<HTMLDivElement | null>
 }
 
 /** One conversation: loaded, marked read once, and drawn with its context. */
@@ -499,6 +568,9 @@ function OpenMail({
   now,
   onDone,
   onSnooze,
+  onMove,
+  onAct,
+  page,
 }: Omit<ReaderProps, 'id'> & { conversation: Conversation }): ReactElement {
   const { row, links } = conversation
   const accounts = useQuery(accountsQuery(source)).data
@@ -529,6 +601,16 @@ function OpenMail({
 
   const makeTask = writes.task
   const canTask = makeTask !== undefined && !links.some((link) => link.kind === 'task')
+  const [snoozing, setSnoozing] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  useMailKey('done', isOpen(row) ? () => onDone(row) : undefined, page)
+  useMailKey('reply', () => reply('reply'), page)
+  useMailKey('replyAll', () => reply('replyAll'), page)
+  useMailKey('forward', () => reply('forward'), page)
+  useMailKey('task', canTask ? () => void makeTask(row) : undefined, page)
+  useMailKey('snooze', row.state === null ? undefined : () => setSnoozing(true), page)
+  useMailKey('move', () => setMoreOpen(true), page)
+
   const context = (
     <ContextColumn
       conversation={conversation}
@@ -550,13 +632,25 @@ function OpenMail({
         onShowImages={(message) => void writes.showImages(message.from.address)}
         imageOrigin={imageOrigin}
         now={now}
+        keys
+        snoozing={snoozing}
+        onSnoozingChange={setSnoozing}
         more={
-          <span className="inline-flex @wide:hidden">
-            <Sheet>
-              <SheetTrigger render={<Button variant="secondary" />}>Context</SheetTrigger>
-              <SheetContent title="Context">{context}</SheetContent>
-            </Sheet>
-          </span>
+          <>
+            <MoreMenu
+              row={row}
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+              onMove={(verdict, label) => onMove(row, verdict, label)}
+              onAct={(act) => onAct(row, act)}
+            />
+            <span className="inline-flex @wide:hidden">
+              <Sheet>
+                <SheetTrigger render={<Button variant="secondary" />}>Context</SheetTrigger>
+                <SheetContent title="Context">{context}</SheetContent>
+              </Sheet>
+            </span>
+          </>
         }
         reply={
           <div ref={replyBox}>

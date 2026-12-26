@@ -57,7 +57,7 @@
   "scripts": {
     "build": "tsup && tsc --emitDeclarationOnly --declarationMap && bun scripts/copy-assets.mjs",
     "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.core.json",
-    "test": "bun test"
+    "test": "bun test --isolate"
   },
   "dependencies": {
     "@tanstack/react-hotkeys": "0.29.1",
