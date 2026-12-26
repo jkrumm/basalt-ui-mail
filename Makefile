@@ -30,8 +30,9 @@ light: ## Lint, typecheck and tests
 	bun run test
 
 # PKG has no default: a release names its package (AGENTS.md).
-release-dry: ## Preview the next release of PKG=<package> from origin/master; changes nothing
-	@bash scripts/release.sh dry "$(PKG)"
+# The tool is basalt-release of basalt-config; it installs nothing itself and runs the changie in node_modules.
+release-dry: install ## Preview the next release of PKG=<package> from origin/master; changes nothing
+	@bun run basalt-release dry "$(PKG)"
 
-release: ## Release PKG=<package>: preview, confirm the version, publish from CI, wait for npm
-	@bash scripts/release.sh release "$(PKG)"
+release: install ## Release PKG=<package>: preview, confirm the version, publish from CI, wait for npm
+	@bun run basalt-release release "$(PKG)"

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { parseFragment } from './release-notes.ts'
+import { parseFragment } from 'basalt-config/release-notes'
 
 const UNRELEASED = '.changes/unreleased'
 const dir = resolve(import.meta.dir, '..', UNRELEASED)

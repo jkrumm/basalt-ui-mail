@@ -36,12 +36,13 @@ A dependency core needs goes in `dependencies`, never in `peerDependencies`. The
 ## Release
 
 A merge is not a release: `make release-dry PKG=basalt-ui-mail` previews, `make release PKG=basalt-ui-mail` releases
-`origin/master` (`gh` signed in, a green `check` run on its head, the version typed to confirm). Exit 3 means
+`origin/master` (`gh` signed in, a green `check` run on its head, the version typed to confirm). Both run
+`basalt-release` of `basalt-config`, which holds the release rule and its tests; change the rule there. Exit 3 means
 published and npm still serves the previous version: do not release again. Nobody dispatches `release.yml` or
 `publish.yml` by hand.
 
-- Version: from the conventional commits that touch the package since its tag `basalt-ui-mail@<version>`; the first is
-  0.1.0, and while the major is 0 a breaking commit bumps the minor. The tree holds `0.0.0`, the tag is the version.
+- Version: from the conventional commits that touch the package since its tag `basalt-ui-mail@<version>`; a package's
+  first is 1.0.0, and while the major is 0 a breaking commit bumps the minor. The tree holds `0.0.0`, the tag is the version.
 - Notes: changie fragments, one per user-visible change (`bunx changie new --projects basalt-ui-mail`). A first,
   minor or major release also needs `.changes/unreleased/basalt-ui-mail.lead.md`. The GitHub releases are the changelog.
 - npm trusts this repo's `publish.yml` by file name: renaming it stops publishing. No npm token exists. A package
