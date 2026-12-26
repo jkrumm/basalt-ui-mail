@@ -7,7 +7,8 @@ coverage/
 .design-parity/
 .basalt/shots/
 shots-*/
-.basalt/last-shot.json
+**/.basalt/last-shot.json
+apps/*/.basalt/sources.css
 packages/*/fixtures/*/.basalt/
 spikes/*/node_modules
 spikes/*/dist

@@ -71,6 +71,7 @@
   "devDependencies": {
     "@shadcn/lint": "0.2.5",
     "@tailwindcss/vite": "4.3.5",
+    "@tanstack/react-query": "5.108.7",
     "@types/bun": "1.5.0",
     "basalt-config": "2.1.0",
     "elysia": "2.0.0-rc.5",
@@ -81,6 +82,7 @@
     "tailwindcss": "4.3.5"
   },
   "peerDependencies": {
+    "@tanstack/react-query": "^5.104.0",
     "basalt-ui": "^3.60.0",
     "elysia": "2.0.0-rc.5",
     "react": "^19.3.0",
@@ -88,6 +90,9 @@
     "tailwindcss": "^4.3.5"
   },
   "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    },
     "basalt-ui": {
       "optional": true
     },

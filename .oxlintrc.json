@@ -27,7 +27,6 @@
     "dist",
     "node_modules",
     "spikes/**",
-    "apps/**",
     "**/tests/fixtures/**",
     "**/tsup.config.ts",
     "**/*.module.css.d.ts"

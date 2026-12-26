@@ -23,15 +23,23 @@ starts a browser. After a change to `src/react/html-frame.tsx`, run `bun package
 Paths are under `packages/basalt-ui-mail/src`; `tests/core/boundary.test.ts` enforces the table, and a new directory
 gets its row there and here. The exports are `.`, `./core`, `./seed`, `./http`, `./elysia`, `./react`, `./styles.css`.
 
-| Area            | Imports                                                                             |
-| --------------- | ----------------------------------------------------------------------------------- |
-| `core`          | its own files and declared `dependencies`; no `node:`, `bun:`, DOM or runtime names |
-| `seed`          | as `core`, plus `core`                                                              |
-| `http`, `react` | no `node:` or `bun:`                                                                |
-| `elysia`        | no `react`, `node:` or `bun:`                                                       |
+| Area                       | Imports                                                                             |
+| -------------------------- | ----------------------------------------------------------------------------------- |
+| `core`                     | its own files and declared `dependencies`; no `node:`, `bun:`, DOM or runtime names |
+| `seed`                     | as `core`, plus `core`                                                              |
+| `http`, `react`, `queries` | no `node:` or `bun:`                                                                |
+| `elysia`                   | no `react`, `node:` or `bun:`                                                       |
 
-A dependency core needs goes in `dependencies`, never in `peerDependencies`. The peers (`basalt-ui`, `elysia`,
-`react`, `react-dom`, `tailwindcss`) are optional.
+A dependency core needs goes in `dependencies`, never in `peerDependencies`. The peers (`@tanstack/react-query`,
+`basalt-ui`, `elysia`, `react`, `react-dom`, `tailwindcss`) are optional. `queries` has no export of its own: it holds
+every query of `MailPage`, as basalt-ui's `query-home` rule asks.
+
+## Demo
+
+`apps/demo` mounts `MailPage` over `createMemorySource` and `seedMail`, on the package's source, not its dist. After a
+change to a part: `cd apps/demo && bun run build && rm -rf shots-r && ./node_modules/.bin/basalt-ui shot / '/?c=first'
+'/?tab=waiting' '/?tab=done' --dist dist --out shots-r && ./node_modules/.bin/basalt-ui shot detect --out shots-r`, and
+look at the frames. A menu, popover or sheet opens in a portal, which the tests cannot show: check it here.
 
 ## Release
 

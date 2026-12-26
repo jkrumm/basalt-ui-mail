@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: '`MailPage` from `basalt-ui-mail/react` is a whole mail client on one page: mount it over your `MailSource`. It has tabs with counts, the list, and the open mail with its reply and context. Task calls your `createTask` and links the result to the mail. It needs the new optional peer `@tanstack/react-query` and basalt-ui''s `<ToastHost />` mounted once, which carries every Undo. `location` and `onLocationChange` keep your place in the URL. For parts users, `ContextColumn`''s `onRoute` now receives the menu''s picked route, and `onDone` and `onSnooze` are optional.'
+time: 2026-12-26T08:00:00.000000+01:00

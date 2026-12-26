@@ -1,11 +1,12 @@
 /**
  * `ContextColumn`: the side of a conversation read beside its mail. Four sections, each drawn only when it has something:
  * In short (the ask, else the summary), Facts, Linked (the conversation's links, and Make a task where no task is linked)
- * and the sender with the route the owner set and Change. It takes the conversation and callbacks and fetches nothing.
+ * and the sender with the route the owner set and a menu to change it. It takes the conversation and callbacks and fetches nothing.
  */
 import type { ReactElement } from 'react'
 import { Facts, Section } from 'basalt-ui/page'
 import { Button } from 'basalt-ui/ui/button'
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from 'basalt-ui/ui/menu'
 import type { Conversation, Sender } from '../core/types.js'
 import { named } from './text.js'
 
@@ -15,11 +16,13 @@ export type ContextColumnProps = {
   sender: Sender | null
   /** Makes a task of the conversation. Omit it, or link a task, and the action is absent. */
   onTask?: (() => void) | undefined
-  /** The owner changes where this sender's mail goes. The caller opens its own chooser. */
-  onRoute: () => void
+  /** Where the owner sends this sender's mail from now on. Omit it and the route has no Change. */
+  onRoute?: ((route: Route) => void) | undefined
 }
 
-const ROUTE: Record<NonNullable<Sender['route']>, string> = {
+type Route = NonNullable<Sender['route']>
+
+const ROUTE: Record<Route, string> = {
   todo: 'To do',
   reading: 'Reading',
   records: 'Records',
@@ -42,17 +45,17 @@ export function ContextColumn({
   return (
     <aside aria-label="Context" data-slot="context-column" className="flex min-w-0 flex-col gap-6">
       {shortText !== null && (
-        <Section title="In short">
+        <Section title="In short" headingLevel={3}>
           <p className="m-0 max-w-prose text-sm/6 text-foreground">{shortText}</p>
         </Section>
       )}
       {facts.length > 0 && (
-        <Section title="Facts">
+        <Section title="Facts" headingLevel={3}>
           <Facts rows={facts} />
         </Section>
       )}
       {(links.length > 0 || makeTask) && (
-        <Section title="Linked">
+        <Section title="Linked" headingLevel={3}>
           {links.length > 0 && (
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {links.map((link) => (
@@ -71,14 +74,27 @@ export function ContextColumn({
           )}
         </Section>
       )}
-      <Section title="Sender">
+      <Section title="Sender" headingLevel={3}>
         <p className="m-0 text-sm text-foreground">{named(from.name) ?? from.address}</p>
         <p className="m-0 text-xs text-muted-foreground">
-          {route === null ? 'Not decided' : `Goes to ${ROUTE[route]}`}
+          {route === null ? 'Where their mail goes is not decided' : `Goes to ${ROUTE[route]}`}
         </p>
-        <Button variant="secondary" size="sm" className="self-start" onClick={onRoute}>
-          Change
-        </Button>
+        {onRoute !== undefined && (
+          <Menu>
+            <MenuTrigger render={<Button variant="secondary" size="sm" className="self-start" />}>
+              {route === null ? 'Decide' : 'Change'}
+            </MenuTrigger>
+            <MenuContent>
+              <MenuRadioGroup value={route} onValueChange={(next) => onRoute(next as Route)}>
+                {Object.entries(ROUTE).map(([value, label]) => (
+                  <MenuRadioItem key={value} value={value}>
+                    {label}
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
+        )}
       </Section>
     </aside>
   )

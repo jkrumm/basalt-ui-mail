@@ -1,0 +1,557 @@
+/**
+ * `MailPage`: the whole mail client over one `MailSource`. One bar (the tabs with their counts, and Write), the list
+ * of the tab, the open mail with its reply, and its context beside it from the `wide` tier of the mail pane, else behind
+ * a button. It fills the height its parent gives it and holds its own query client; the host mounts basalt-ui's
+ * `<ToastHost />` once, which carries every Undo.
+ */
+import { useEffect, useRef, useState } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { Mail, SquarePen } from 'lucide-react'
+import { externalField, notify, useNow } from 'basalt-ui'
+import { createQueryClient, shotState, shouldRetryQuery } from 'basalt-ui/data'
+import { EmptyState, Heading, Page, PageBar, QueryState, SplitPage } from 'basalt-ui/page'
+import { Badge } from 'basalt-ui/ui/badge'
+import { Button } from 'basalt-ui/ui/button'
+import { ScrollArea } from 'basalt-ui/ui/scroll-area'
+import { Sheet, SheetContent, SheetTrigger } from 'basalt-ui/ui/sheet'
+import { Skeleton } from 'basalt-ui/ui/skeleton'
+import { MailError } from '../core/source.js'
+import type { MailSource } from '../core/source.js'
+import type { Action, Conversation, ConversationRow, Draft, OutboxItem } from '../core/types.js'
+import {
+  accountsQuery,
+  conversationQuery,
+  countsQuery,
+  senderQuery,
+  stuckQuery,
+} from '../queries/index.js'
+import { Composer } from './composer.js'
+import { ContextColumn } from './context.js'
+import { ConversationView } from './conversation.js'
+import type { ReplyMode } from './conversation.js'
+import { ConversationList } from './list.js'
+import { SnoozeMenu } from './snooze.js'
+import { named } from './text.js'
+import { useFeed, useWatch, useWrites } from './use-mail.js'
+import type { MailTab, MailTask, MailWrites } from './use-mail.js'
+
+/** Where the owner is: what a host keeps in its address. */
+export type MailLocation = {
+  tab: MailTab
+  /** The id of the open conversation. */
+  conversation?: string | undefined
+  /** A search, as `parseQuery` reads it. */
+  query?: string | undefined
+}
+
+export type MailPageProps = {
+  /** Keep it stable across renders: a new source starts from nothing. */
+  source: MailSource
+  /** Controls the page. Without it the page keeps its own place, from the inbox on. */
+  location?: MailLocation | undefined
+  onLocationChange?: ((location: MailLocation) => void) | undefined
+  /** Asks the owner to unlock; true sends again. Without it a locked send keeps the draft. */
+  unlock?: (() => Promise<boolean>) | undefined
+  /** Makes a task of a conversation, which is then linked to it. Without it there is no Task. */
+  createTask?: ((row: ConversationRow) => Promise<MailTask>) | undefined
+  /** The origin of the source's image proxy. Without it no remote image loads in an HTML mail. */
+  imageOrigin?: string | undefined
+  /** The reading clock. Default the current time. */
+  now?: Date | number | undefined
+}
+
+const TABS: { value: MailTab; label: string; empty: string }[] = [
+  { value: 'inbox', label: 'Inbox', empty: 'Nothing to do.' },
+  { value: 'waiting', label: 'Waiting', empty: 'Nobody owes you an answer.' },
+  { value: 'snoozed', label: 'Snoozed', empty: 'Nothing snoozed.' },
+  { value: 'reading', label: 'Reading', empty: 'No mail to read.' },
+  { value: 'done', label: 'Done', empty: 'Nothing done yet.' },
+]
+
+const MINUTE_MS = 60_000
+
+/** A MailError other than `unavailable` is an answer: asking again changes nothing. */
+const retry = (count: number, error: unknown): boolean =>
+  !(error instanceof MailError && error.code !== 'unavailable') && shouldRetryQuery(count, error)
+
+const newClient = () => createQueryClient({ defaultOptions: { queries: { retry } } })
+
+export function MailPage(props: MailPageProps): ReactElement {
+  const { source } = props
+  // One client per source: its answers must never show for another one.
+  const [held, setHeld] = useState(() => ({ source, client: newClient(), round: 0 }))
+  if (held.source !== source) setHeld({ source, client: newClient(), round: held.round + 1 })
+  return (
+    <QueryClientProvider client={held.client}>
+      <Screen key={held.round} {...props} />
+    </QueryClientProvider>
+  )
+}
+
+/** What the mail pane holds in place of the open mail: a new mail, or a saved draft opened by hand. */
+type Writing = { draftId?: string | undefined }
+
+/** Whether Done has something left to do on a row. */
+const isOpen = (row: ConversationRow): boolean =>
+  row.state === null ? row.folder === 'inbox' : row.state !== 'done'
+
+function useLocation({
+  location,
+  onLocationChange,
+}: MailPageProps): [MailLocation, (next: MailLocation) => void] {
+  const [own, setOwn] = useState<MailLocation>(location ?? { tab: 'inbox' })
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const go = (next: MailLocation): void => {
+    // An Undo outlives the page; it must not move a host that has gone elsewhere.
+    if (!mounted.current) return
+    setOwn(next)
+    onLocationChange?.(next)
+  }
+  return [location ?? own, go]
+}
+
+function Screen(props: MailPageProps): ReactElement {
+  const { source, unlock, createTask, imageOrigin } = props
+  const [location, go] = useLocation(props)
+  const { tab, conversation: openId, query } = location
+  const minute = useNow(MINUTE_MS)
+  const now = props.now ?? minute
+  const root = useRef<HTMLDivElement>(null)
+  const listPane = useRef<HTMLDivElement>(null)
+  const [writing, setWriting] = useState<Writing | null>(null)
+  /** A failed reply opened from the outbox line: the reply box of its mail takes this draft. */
+  const [resumed, setResumed] = useState<Draft | null>(null)
+  const [snoozing, setSnoozing] = useState<{ row: ConversationRow; anchor: Element | null }>()
+  const [snoozeOpen, setSnoozeOpen] = useState(false)
+
+  // A move of the host's own, such as its Back button, leaves a new mail too.
+  const place = JSON.stringify([tab, openId])
+  const [seenPlace, setSeenPlace] = useState(place)
+  if (place !== seenPlace) {
+    setSeenPlace(place)
+    setWriting(null)
+  }
+
+  const counts = useQuery(countsQuery()).data
+  // The counts widen the tabs once the bar has scrolled to the selected one, upstream:11828.
+  const counted = counts !== undefined
+  useEffect(() => {
+    root.current
+      ?.querySelector('[role="tab"][aria-selected="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [tab, counted])
+
+  useWatch(source)
+  const writes = useWrites(source, createTask)
+  const feed = useFeed(source, tab, query)
+  const stuck = useQuery(stuckQuery(source)).data ?? []
+  const rows = feed.phase.data ?? []
+
+  const open = (conversation: string | undefined, draft: Draft | null = null): void => {
+    setWriting(null)
+    setResumed(draft)
+    go({ ...location, conversation })
+  }
+
+  /** Settles a mail. The open one gives way to the next in the list, and an Undo brings it back. */
+  const settle = (row: ConversationRow, action: Action, toast: [string, string]): void => {
+    const leaves = !(tab === 'snoozed' && action.type === 'snooze')
+    const wasOpen = writing === null && row.id === openId
+    if (wasOpen && leaves) {
+      const at = rows.findIndex((entry) => entry.id === row.id)
+      open(at === -1 ? undefined : rows[at + 1]?.id)
+    }
+    void writes.settle(
+      row,
+      action,
+      { done: toast[0], failed: toast[1] },
+      { leaves, onUndone: () => wasOpen && leaves && open(row.id) },
+    )
+  }
+  // A lane without states has no Done of its own: what is read there leaves the inbox.
+  const done = (row: ConversationRow): void =>
+    settle(row, row.state === null ? { type: 'archive' } : { type: 'state', state: 'done' }, [
+      'Done',
+      'Not done',
+    ])
+  const snooze = (row: ConversationRow, until: string): void =>
+    settle(row, { type: 'snooze', until }, ['Snoozed', 'Not snoozed'])
+
+  const rowAction = (run: (row: ConversationRow) => void) => (id: string) => {
+    const row = rows.find((entry) => entry.id === id)
+    if (row !== undefined) run(row)
+  }
+
+  const openDraft = async ({ draftId }: OutboxItem): Promise<void> => {
+    try {
+      const draft = await source.draft.get(draftId)
+      if (draft.conversationId === null) setWriting({ draftId })
+      else open(draft.conversationId, draft)
+    } catch {
+      notify('error', { message: 'The draft could not be read' })
+    }
+  }
+
+  const unread = counts?.unread.reading ?? 0
+  const badge = (count = 0) => (count > 0 ? { count } : {})
+  const { label, empty } = TABS.find((entry) => entry.value === tab) ?? TABS[0]!
+  const settled = !feed.phase.isPending && !feed.phase.isError
+  const selected = writing !== null || openId !== undefined
+
+  const list = (): ReactNode => (
+    <div
+      ref={listPane}
+      // MailList does not mark its own one-line cuts, upstream:11822.
+      data-shot-cut="a row holds one line of each"
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      {stuck.map((item) => (
+        <StuckLine key={item.id} item={item} onOpen={() => void openDraft(item)} />
+      ))}
+      <ConversationList
+        // The list asks for more once per row count, so each tab has its own.
+        key={`${tab}:${query ?? ''}`}
+        rows={rows}
+        groups={tab === 'inbox' ? 'inbox' : 'none'}
+        activeId={writing === null ? openId : null}
+        onOpen={(id) => open(id)}
+        onDone={tab === 'done' ? undefined : rowAction(done)}
+        onSnooze={
+          tab === 'reading'
+            ? undefined
+            : rowAction((row) => {
+                const anchor = listPane.current?.querySelector(
+                  `[data-mail-open="${CSS.escape(row.id)}"]`,
+                )
+                setSnoozing({ row, anchor: anchor ?? null })
+                setSnoozeOpen(true)
+              })
+        }
+        hasMore={feed.hasMore}
+        onLoadMore={feed.loadMore}
+        now={now}
+        phase={feed.phase}
+        emptyText={empty}
+      />
+      {snoozing !== undefined && (
+        <SnoozeMenu
+          open={snoozeOpen}
+          onOpenChange={setSnoozeOpen}
+          anchor={snoozing.anchor}
+          now={props.now}
+          onSnooze={(until) => snooze(snoozing.row, until)}
+        />
+      )}
+    </div>
+  )
+
+  const detail = (): ReactNode => {
+    if (writing !== null) {
+      return (
+        <Pane>
+          <Column label="New mail">
+            <Heading level={2} size="headline">
+              New mail
+            </Heading>
+            <Composer
+              source={source}
+              mode="new"
+              draftId={writing.draftId}
+              autoFocus
+              unlock={unlock}
+              onClose={() => setWriting(null)}
+            />
+          </Column>
+        </Pane>
+      )
+    }
+    if (openId !== undefined) {
+      return (
+        <Pane key={openId}>
+          <Reader
+            id={openId}
+            source={source}
+            resumed={resumed?.conversationId === openId ? resumed : null}
+            writes={writes}
+            unlock={unlock}
+            imageOrigin={imageOrigin}
+            now={now}
+            onDone={done}
+            onSnooze={snooze}
+          />
+        </Pane>
+      )
+    }
+    // An empty or failed list says so alone, over the whole width.
+    if ((settled && rows.length === 0) || feed.phase.isError) return null
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        {settled && (
+          <EmptyState tier="section" bare icon={Mail} cause="Choose a mail to read it." />
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div ref={root} className="contents">
+      <Page area="mail" fill landmark>
+        <PageBar
+          title="Mail"
+          tabs={{
+            label: 'Mail',
+            state: externalField<MailTab>(
+              {
+                get: () => tab,
+                set: (next) => {
+                  setWriting(null)
+                  go({ tab: next, query })
+                },
+                subscribe: () => () => {},
+              },
+              { key: 'mail-tab', kind: 'enum', fallback: 'inbox', options: TABS },
+            ),
+            badges: {
+              inbox: badge(counts && counts.states.todo + counts.states.new),
+              waiting: badge(counts?.states.waiting),
+              snoozed: badge(counts?.states.snoozed),
+              reading: badge(unread > 99 ? 0 : unread),
+            },
+            // The badge takes a number alone, so the capped count is part of the label, upstream:11823.
+            labels: unread > 99 ? { reading: 'Reading 99+' } : {},
+          }}
+          actions={[
+            {
+              id: 'write',
+              label: 'Write',
+              icon: SquarePen,
+              mobile: 'bar',
+              onClick: () => setWriting({}),
+            },
+          ]}
+        />
+        <SplitPage
+          selected={selected}
+          onBack={() => (writing === null ? open(undefined) : setWriting(null))}
+          backLabel={label}
+          scroll="panes"
+          resize={{ id: 'mail', initial: 368, min: 280, max: 640 }}
+          list={list}
+          detail={detail}
+        />
+      </Page>
+    </div>
+  )
+}
+
+/** A mail that did not leave, or may not have: its subject and the way back to its draft. */
+function StuckLine({ item, onOpen }: { item: OutboxItem; onOpen: () => void }): ReactElement {
+  const failed = item.status === 'failed'
+  return (
+    <div
+      role="status"
+      data-slot="mail-stuck"
+      className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2 text-sm"
+    >
+      <Badge tone={failed ? 'bad' : 'warn'}>{failed ? 'Not sent' : 'Not confirmed'}</Badge>
+      <span className="min-w-0 flex-1 truncate">{named(item.subject) ?? '(no subject)'}</span>
+      <Button variant="secondary" size="sm" onClick={onOpen}>
+        Open draft
+      </Button>
+    </div>
+  )
+}
+
+/** The mail pane, whose own width decides where the context goes. */
+function Pane({ children }: { children: ReactNode }): ReactElement {
+  return <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+}
+
+/** A scrolling column at the width a mail reads at. */
+function Column({ label, children }: { label: string; children: ReactNode }): ReactElement {
+  return (
+    <div className="grid min-h-0 min-w-0 flex-1 grid-rows-1">
+      <ScrollArea aria-label={label}>
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-5 @regular:px-6">
+          {children}
+        </div>
+      </ScrollArea>
+    </div>
+  )
+}
+
+/** The mail with its context beside it, which a narrow pane leaves out. */
+function Beside({ children, context }: { children: ReactNode; context: ReactNode }): ReactElement {
+  return (
+    <div className="flex min-h-0 flex-1">
+      <Column label="Mail">{children}</Column>
+      <div className="hidden min-h-0 w-68 shrink-0 grid-rows-1 border-s border-border @wide:grid">
+        <ScrollArea aria-label="Context">
+          <div className="px-4 py-5">{context}</div>
+        </ScrollArea>
+      </div>
+    </div>
+  )
+}
+
+function ReaderSkeleton(): ReactElement {
+  const context = (
+    <div className="flex flex-col gap-2 text-sm">
+      <Skeleton className="w-1/3" />
+      <Skeleton className="w-full" />
+      <Skeleton className="w-2/3" />
+    </div>
+  )
+  return (
+    <Beside context={context}>
+      <div aria-busy="true" className="flex flex-col gap-4">
+        <div className="text-lg">
+          <Skeleton className="w-2/3" />
+        </div>
+        <Skeleton className="w-1/2" />
+        <div className="flex flex-col gap-2 text-sm">
+          <Skeleton className="w-full" />
+          <Skeleton className="w-full" />
+          <Skeleton className="w-3/4" />
+        </div>
+      </div>
+    </Beside>
+  )
+}
+
+type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'now'> & {
+  id: string
+  /** The draft the reply box opens in place of the newest one. */
+  resumed: Draft | null
+  writes: MailWrites
+  onDone: (row: ConversationRow) => void
+  onSnooze: (row: ConversationRow, until: string) => void
+}
+
+/** One conversation: loaded, marked read once, and drawn with its context. */
+function Reader({ id, ...props }: ReaderProps): ReactElement {
+  const { source, writes } = props
+  const result = useQuery(conversationQuery(source, id))
+  const phase = shotState(result, { empty: undefined })
+  const conversation = phase.data
+
+  // Once per opening: a mail that arrives while the owner reads stays unread until they come back.
+  const seen = useRef(false)
+  const unread = result.data?.row.unread === true
+  const markRead = useRef(writes.read)
+  markRead.current = writes.read
+  useEffect(() => {
+    if (!unread || seen.current) return
+    seen.current = true
+    markRead.current(id)
+  }, [id, unread])
+
+  const gone = phase.error instanceof MailError && phase.error.code === 'not-found'
+  if (conversation === undefined && phase.isError && !gone) {
+    return (
+      <Column label="Mail">
+        <QueryState phase={phase} tier="section" label="this mail" />
+      </Column>
+    )
+  }
+  if (phase.isPending) return <ReaderSkeleton />
+  if (gone || conversation === undefined) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <EmptyState tier="section" bare icon={Mail} cause="This mail is no longer here." />
+      </div>
+    )
+  }
+  return <OpenMail conversation={conversation} {...props} />
+}
+
+type Answer = { mode: ReplyMode; draftId?: string | undefined; asked: boolean; round: number }
+
+function OpenMail({
+  conversation,
+  source,
+  resumed,
+  writes,
+  unlock,
+  imageOrigin,
+  now,
+  onDone,
+  onSnooze,
+}: Omit<ReaderProps, 'id'> & { conversation: Conversation }): ReactElement {
+  const { row, links } = conversation
+  const accounts = useQuery(accountsQuery(source)).data
+  const sender = useQuery(senderQuery(source, row.from.address)).data ?? null
+  const replyBox = useRef<HTMLDivElement>(null)
+  const [answer, setAnswer] = useState<Answer>(() => ({ mode: 'reply', asked: false, round: 0 }))
+
+  // A draft opened from the outbox line while its mail is on screen takes the reply box too.
+  const [taken, setTaken] = useState<Draft | null>(null)
+  if (resumed !== taken) {
+    setTaken(resumed)
+    if (resumed !== null && resumed.mode !== 'new') {
+      setAnswer({ mode: resumed.mode, draftId: resumed.id, asked: true, round: answer.round + 1 })
+    }
+  }
+
+  const reply = (mode: ReplyMode): void => {
+    if (mode === answer.mode) {
+      replyBox.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus()
+    } else setAnswer({ mode, asked: true, round: answer.round + 1 })
+  }
+
+  const makeTask = writes.task
+  const canTask = makeTask !== undefined && !links.some((link) => link.kind === 'task')
+  const context = (
+    <ContextColumn
+      conversation={conversation}
+      sender={sender}
+      onRoute={sender === null ? undefined : (route) => void writes.route(sender.address, route)}
+    />
+  )
+
+  return (
+    <Beside context={context}>
+      <ConversationView
+        conversation={conversation}
+        headingLevel={2}
+        me={accounts?.find((account) => account.id === row.accountId)?.address}
+        onReply={reply}
+        onDone={isOpen(row) ? () => onDone(row) : undefined}
+        onSnooze={row.state === null ? undefined : (until) => onSnooze(row, until)}
+        onTask={canTask ? () => void makeTask(row) : undefined}
+        onShowImages={(message) => void writes.showImages(message.from.address)}
+        imageOrigin={imageOrigin}
+        now={now}
+        more={
+          <span className="inline-flex @wide:hidden">
+            <Sheet>
+              <SheetTrigger render={<Button variant="secondary" />}>Context</SheetTrigger>
+              <SheetContent title="Context">{context}</SheetContent>
+            </Sheet>
+          </span>
+        }
+        reply={
+          <div ref={replyBox}>
+            <Composer
+              key={answer.round}
+              source={source}
+              mode={answer.mode}
+              conversation={conversation}
+              draftId={answer.draftId}
+              autoFocus={answer.asked}
+              unlock={unlock}
+              onClose={() => setAnswer({ mode: 'reply', asked: false, round: answer.round + 1 })}
+            />
+          </div>
+        }
+      />
+    </Beside>
+  )
+}

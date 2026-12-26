@@ -31,9 +31,10 @@ export type ConversationViewProps = {
   /** The owner's address, left out of the reply-all count. Omit it and every address on the latest mail counts. */
   me?: string | null | undefined
   onReply: (mode: ReplyMode) => void
-  onDone: () => void
-  /** The picked moment as an ISO 8601 instant. */
-  onSnooze: (until: string) => void
+  /** Omit it and the action is absent: the mail is done already. */
+  onDone?: (() => void) | undefined
+  /** The picked moment as an ISO 8601 instant. Omit it and the action is absent: only the lane people carries a state. */
+  onSnooze?: ((until: string) => void) | undefined
   /** Shows the Task action. Omit it and the action is absent. */
   onTask?: (() => void) | undefined
   /** The caller's own actions, after the built-in ones. */
@@ -50,6 +51,8 @@ export type ConversationViewProps = {
   onKey?: HtmlFrameProps['onKey']
   /** The clock for the snooze presets. Default the current time. */
   now?: Date | number | undefined
+  /** The level of the subject's heading; 2 below a page's own title. Default 1. */
+  headingLevel?: 1 | 2 | undefined
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -221,6 +224,7 @@ export function ConversationView({
   imageOrigin,
   onKey,
   now,
+  headingLevel = 1,
 }: ConversationViewProps): ReactElement {
   const f = useFormat()
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -238,7 +242,7 @@ export function ConversationView({
   return (
     <div data-slot="conversation-view" className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <Heading level={1} size="headline" className="min-w-0 flex-1">
+        <Heading level={headingLevel} size="headline" className="min-w-0 flex-1">
           {subject}
         </Heading>
         {tag !== null && <Badge tone={tag.tone}>{tag.label}</Badge>}
@@ -263,18 +267,22 @@ export function ConversationView({
             <MenuItem onClick={() => onReply('forward')}>Forward</MenuItem>
           </MenuContent>
         </Menu>
-        <Button variant="secondary" onClick={onDone}>
-          Done
-        </Button>
-        <Button
-          variant="secondary"
-          ref={setAnchor}
-          aria-haspopup="dialog"
-          aria-expanded={snoozing}
-          onClick={() => setSnoozing(true)}
-        >
-          Snooze
-        </Button>
+        {onDone !== undefined && (
+          <Button variant="secondary" onClick={onDone}>
+            Done
+          </Button>
+        )}
+        {onSnooze !== undefined && (
+          <Button
+            variant="secondary"
+            ref={setAnchor}
+            aria-haspopup="dialog"
+            aria-expanded={snoozing}
+            onClick={() => setSnoozing(true)}
+          >
+            Snooze
+          </Button>
+        )}
         {onTask !== undefined && (
           <Button variant="secondary" onClick={onTask}>
             Task
@@ -282,13 +290,15 @@ export function ConversationView({
         )}
         {more}
       </div>
-      <SnoozeMenu
-        open={snoozing}
-        onOpenChange={setSnoozing}
-        anchor={anchor}
-        now={now}
-        onSnooze={onSnooze}
-      />
+      {onSnooze !== undefined && (
+        <SnoozeMenu
+          open={snoozing}
+          onOpenChange={setSnoozing}
+          anchor={anchor}
+          now={now}
+          onSnooze={onSnooze}
+        />
+      )}
 
       {earlier > 0 && !showEarlier && (
         <Button variant="link" size="sm" className="self-start" onClick={() => setExpanded(row.id)}>

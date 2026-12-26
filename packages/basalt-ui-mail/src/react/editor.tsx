@@ -22,6 +22,8 @@ export type EditorProps = {
   onChange: (html: string, text: string) => void
   /** Draws the formatting bar. */
   toolbar: boolean
+  /** Takes focus at the end of the text once it is drawn. */
+  autoFocus: boolean
 }
 
 type Mark = { label: string; icon: typeof Bold; active: string; run: (editor: Editor) => void }
@@ -126,8 +128,15 @@ function Toolbar({ editor }: { editor: Editor }): ReactElement {
   )
 }
 
-export function MailEditor({ initialHtml, label, onChange, toolbar }: EditorProps): ReactElement {
+export function MailEditor({
+  initialHtml,
+  label,
+  onChange,
+  toolbar,
+  autoFocus,
+}: EditorProps): ReactElement {
   const editor = useEditor({
+    autofocus: autoFocus ? 'end' : false,
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },

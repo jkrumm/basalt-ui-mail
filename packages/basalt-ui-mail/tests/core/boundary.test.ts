@@ -50,6 +50,7 @@ const AREAS: Area[] = [
     globals: RUNTIME_GLOBALS,
   },
   { name: 'http', banned: ['node:', 'bun:'] },
+  { name: 'queries', banned: ['node:', 'bun:'] },
   { name: 'react', banned: ['node:', 'bun:'] },
   { name: 'elysia', banned: ['react', 'node:', 'bun:'] },
 ]

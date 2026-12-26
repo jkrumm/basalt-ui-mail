@@ -7,6 +7,7 @@ import type { Root } from 'react-dom/client'
 
 import type { Conversation, ConversationRow, Link, Message, Sender } from '../../src/core/index.ts'
 import { ContextColumn, ConversationView } from '../../src/react/index.ts'
+import type { ContextColumnProps } from '../../src/react/index.ts'
 import { SnoozeChoices, presetsAt } from '../../src/react/snooze.tsx'
 
 // No global DOM for the suite: this file installs a happy-dom window for its own tests and restores the globals after.
@@ -276,7 +277,7 @@ describe('the context column', () => {
     expect(text).not.toContain('Facts')
     expect(text).not.toContain('Linked')
     expect(text).toContain('Sender')
-    expect(text).toContain('Not decided')
+    expect(text).toContain('Where their mail goes is not decided')
   })
 
   test('the sections with content are drawn', () => {
@@ -302,17 +303,20 @@ describe('the context column', () => {
     expect(text).toContain('Goes to Reading')
   })
 
-  test('Change calls onRoute', () => {
-    const onRoute = mock(() => {})
-    const node = mount(
-      <ContextColumn
-        conversation={conversation([message('m1')])}
-        sender={sender}
-        onRoute={onRoute}
-      />,
-    )
-    act(() => buttonNamed(node, 'Change')?.click())
-    expect(onRoute).toHaveBeenCalledTimes(1)
+  // The menu opens in a portal, which this window cannot show.
+  test('the route offers Change, Decide while there is none, and nothing where it cannot be set', () => {
+    const labels = (props: Partial<ContextColumnProps>): string[] => {
+      const node = mount(
+        <ContextColumn conversation={conversation([message('m1')])} sender={sender} {...props} />,
+      )
+      const found = [...node.querySelectorAll('button')].map(textOf)
+      act(() => root?.unmount())
+      return found
+    }
+    const onRoute = (): void => {}
+    expect(labels({ onRoute, sender: { ...sender, route: 'reading' } })).toEqual(['Change'])
+    expect(labels({ onRoute, sender: { ...sender, route: null } })).toEqual(['Decide'])
+    expect(labels({})).toEqual([])
   })
 
   test('Make a task shows only without a linked task', () => {

@@ -21,8 +21,10 @@ export type ConversationListProps = {
   activeId?: string | null | undefined
   /** A click, Enter or Space on a row. */
   onOpen: (id: string) => void
-  onDone: (id: string) => void
-  onSnooze: (id: string) => void
+  /** Omit it and the rows have no Done. */
+  onDone?: ((id: string) => void) | undefined
+  /** Omit it and the rows have no Snooze: only the lane people carries a state. */
+  onSnooze?: ((id: string) => void) | undefined
   hasMore?: boolean | undefined
   onLoadMore?: (() => void) | undefined
   /** The reading time the period headers are read against. */
@@ -107,10 +109,14 @@ export function ConversationList({
   const inbox = groups === 'inbox'
   const ordered = inbox ? [...rows.filter(isToDo), ...rows.filter((row) => !isToDo(row))] : rows
   const groupById = new Map(rows.map((row) => [row.id, isToDo(row) ? TODO : NEW] as const))
-  const actions: RowAction[] = [
-    { id: 'done', label: 'Done', icon: DoneIcon, run: (item) => onDone(item.id) },
-    { id: 'snooze', label: 'Snooze', icon: SnoozeIcon, run: (item) => onSnooze(item.id) },
-  ]
+  const actions: RowAction[] = []
+  if (onDone) {
+    actions.push({ id: 'done', label: 'Done', icon: DoneIcon, run: (item) => onDone(item.id) })
+  }
+  if (onSnooze) {
+    const run: RowAction['run'] = (item) => onSnooze(item.id)
+    actions.push({ id: 'snooze', label: 'Snooze', icon: SnoozeIcon, run })
+  }
 
   return (
     <MailList

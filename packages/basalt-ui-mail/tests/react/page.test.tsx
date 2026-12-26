@@ -1,0 +1,428 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { Window } from 'happy-dom'
+import type { ReactElement } from 'react'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { notify } from 'basalt-ui'
+import { ToastHost } from 'basalt-ui/page'
+
+import { MailError, createMemorySource } from '../../src/core/index.ts'
+import type { ConversationRow, MailSource, OutboxItem } from '../../src/core/index.ts'
+import { MailPage } from '../../src/react/index.ts'
+import type { MailLocation, MailPageProps } from '../../src/react/index.ts'
+import { seedMail } from '../../src/seed/index.ts'
+
+// No global DOM for the suite: this file installs a happy-dom window for its own tests and restores the globals after.
+const win = new Window({ url: 'http://localhost/' })
+const names = [
+  'document',
+  'navigator',
+  'HTMLElement',
+  'HTMLInputElement',
+  'Element',
+  'Node',
+  'Text',
+  'DocumentFragment',
+  'MouseEvent',
+  'KeyboardEvent',
+  'PointerEvent',
+  'FocusEvent',
+  'Event',
+  'CustomEvent',
+  'DOMParser',
+  'MutationObserver',
+  'ResizeObserver',
+  'Range',
+  'Selection',
+  'ShadowRoot',
+  'SVGElement',
+] as const
+const installed: Record<string, unknown> = {
+  window: win,
+  ...Object.fromEntries(names.map((name) => [name, win[name]])),
+  getComputedStyle: win.getComputedStyle.bind(win),
+  getSelection: win.getSelection.bind(win),
+  requestAnimationFrame: win.requestAnimationFrame.bind(win),
+  cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
+  CSS: { escape: (text: string) => text },
+  innerWidth: 1280,
+  innerHeight: 800,
+  IS_REACT_ACT_ENVIRONMENT: true,
+}
+const previous = new Map<string, PropertyDescriptor | undefined>()
+
+beforeAll(() => {
+  // happy-dom lays nothing out, and the virtual list draws no row into a height of 0.
+  for (const size of ['offsetHeight', 'clientHeight'] as const) {
+    Object.defineProperty(win.HTMLElement.prototype, size, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.dataset['slot'] === 'virtual-list' ? 640 : 0
+      },
+    })
+  }
+  for (const [key, value] of Object.entries(installed)) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
+  }
+})
+
+afterAll(async () => {
+  // Tiptap destroys an unmounted editor one tick later, while the window must still be there.
+  await new Promise((done) => setTimeout(done, 50))
+  for (const [key, descriptor] of previous) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else Reflect.deleteProperty(globalThis, key)
+  }
+})
+
+let roots: { root: Root; node: HTMLElement }[] = []
+
+function mount(element: ReactElement): HTMLElement {
+  const node = document.createElement('div')
+  document.body.append(node)
+  const root = createRoot(node)
+  act(() => root.render(element))
+  roots.push({ root, node })
+  return node
+}
+
+afterEach(() => {
+  for (const unhook of unhooks) unhook()
+  for (const { root, node } of roots) {
+    act(() => root.unmount())
+    node.remove()
+  }
+  roots = []
+})
+
+const pause = (ms: number): Promise<void> => act(() => new Promise((done) => setTimeout(done, ms)))
+
+async function until<T>(read: () => T | null | undefined | false): Promise<T> {
+  for (let i = 0; i < 500; i += 1) {
+    const found = read()
+    if (found) return found
+    await pause(10)
+  }
+  throw new Error(`never came: ${document.body.textContent}`)
+}
+
+const textOf = (node: Element): string => (node.textContent ?? '').replace(/\s+/g, ' ').trim()
+
+const buttonNamed = (label: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => (button.getAttribute('aria-label') ?? textOf(button)) === label,
+  )
+
+const press = async (label: string): Promise<void> => {
+  const button = await until(() => buttonNamed(label))
+  await act(async () => button.click())
+}
+
+// The toast is basalt-ui's own and needs a DOM at import time, so what it was given is taken where its host receives it.
+let toasts: { message: string; undo?: (() => void | Promise<void>) | undefined }[] = []
+let unhooks: (() => void)[] = []
+
+beforeEach(() => {
+  toasts = []
+  unhooks = (['success', 'error'] as const).map((kind) =>
+    notify.onShow(kind, ({ message, undo }) => {
+      toasts.push({ message: String(message), undo: undo?.revert })
+    }),
+  )
+})
+
+const undo = async (message: string): Promise<void> => {
+  const toast = await until(() => toasts.find((entry) => entry.message === message && entry.undo))
+  await act(async () => void (await toast.undo?.()))
+}
+
+type Over = (memory: MailSource) => Partial<MailSource>
+
+async function setup(over: Over = () => ({})) {
+  const memory = createMemorySource({ data: seedMail({ now: new Date() }) })
+  const source: MailSource = { ...memory, ...over(memory) }
+  const [todo, reading] = await Promise.all([
+    memory.list({ state: 'todo' }),
+    memory.list({ lane: 'reading' }),
+  ])
+  return { memory, source, todo: todo.items, reading: reading.items, counts: todo.counts }
+}
+
+/** The page, with every place it asked its host to go to. */
+function open(props: Omit<MailPageProps, 'onLocationChange'>) {
+  const places: MailLocation[] = []
+  mount(
+    <>
+      <MailPage {...props} onLocationChange={(next) => places.push(next)} />
+      <ToastHost />
+    </>,
+  )
+  return places
+}
+
+const MAIL = '[data-slot="conversation-view"]'
+
+const listed = (): string[] =>
+  [...document.querySelectorAll<HTMLElement>('[data-mail-open]')].map(
+    (row) => row.dataset['mailOpen'] ?? '',
+  )
+
+const subject = (): string =>
+  textOf(document.querySelector(`${MAIL} h2`) ?? document.createElement('p'))
+
+const at = (rows: ConversationRow[], index: number): ConversationRow => {
+  const row = rows[index]
+  if (row === undefined) throw new Error(`the seed has no row ${index}`)
+  return row
+}
+
+const opened = (row: ConversationRow) => until(() => subject() === row.subject)
+
+/** The button of the open mail, not the one of its row. */
+const pressInMail = async (label: string): Promise<void> => {
+  const button = await until(() =>
+    [...document.querySelectorAll<HTMLButtonElement>(`${MAIL} button`)].find(
+      (entry) => textOf(entry) === label,
+    ),
+  )
+  await act(async () => button.click())
+}
+
+/** The Done of the first row; a tab has that name too. */
+const doneOnRow = async (): Promise<void> => {
+  const button = await until(() =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="Done"]'),
+  )
+  await act(async () => button.click())
+}
+
+const tabs = (): string[] => [...document.querySelectorAll('[role="tab"]')].map(textOf)
+
+describe('the mail page', () => {
+  test('the tabs count what waits, and Done has no count', async () => {
+    const { source, counts } = await setup()
+    open({ source })
+    await until(() => listed().length > 0)
+    const { states, unread } = counts
+    expect(tabs()).toEqual([
+      `Inbox${states.todo + states.new}`,
+      `Waiting${states.waiting}`,
+      `Snoozed${states.snoozed}`,
+      `Reading${unread.reading}`,
+      'Done',
+    ])
+  })
+
+  test('Reading stops counting at 99', async () => {
+    const { source } = await setup((memory) => ({
+      list: async (options) => {
+        const page = await memory.list(options)
+        const unread = { ...page.counts.unread, reading: 100 }
+        return { ...page, counts: { ...page.counts, unread } }
+      },
+    }))
+    open({ source })
+    await until(() => tabs().includes('Reading 99+'))
+  })
+
+  test('the inbox shows all of To do before New, over their pages', async () => {
+    const { source, memory } = await setup((held) => ({
+      list: (options) => held.list({ ...options, limit: 2 }),
+    }))
+    const [todo, fresh] = await Promise.all([
+      memory.list({ state: 'todo' }),
+      memory.list({ state: 'new' }),
+    ])
+    open({ source })
+    const all = [...todo.items, ...fresh.items].map((row) => row.id)
+    await until(() => listed().length >= Math.min(all.length, 8))
+    expect(listed()).toEqual(all.slice(0, listed().length))
+  })
+
+  test('Done opens the next mail, and Undo restores the first', async () => {
+    const { source, memory, todo } = await setup()
+    const [first, second] = [at(todo, 0), at(todo, 1)]
+    const places = open({ source, location: undefined })
+    await until(() => listed().includes(first.id))
+    await act(async () =>
+      document.querySelector<HTMLElement>(`[data-mail-open="${first.id}"]`)?.click(),
+    )
+    await opened(first)
+    await pressInMail('Done')
+    await opened(second)
+    expect(listed()).not.toContain(first.id)
+    expect((await memory.conversation(first.id)).row.state).toBe('done')
+    await undo('Done')
+    await opened(first)
+    await until(() => listed()[0] === first.id)
+    expect((await memory.conversation(first.id)).row.state).toBe('todo')
+    expect(places.map((place) => place.conversation)).toEqual([first.id, second.id, first.id])
+  })
+
+  test('Done on a row leaves the open mail alone', async () => {
+    const { source, todo } = await setup()
+    const [first, second] = [at(todo, 0), at(todo, 1)]
+    const places = open({ source, location: { tab: 'inbox', conversation: second.id } })
+    await until(() => listed().includes(first.id))
+    await doneOnRow()
+    await until(() => !listed().includes(first.id))
+    expect(subject()).toBe(second.subject)
+    expect(places).toEqual([])
+  })
+
+  test('a Done the source refuses brings the row back and says so', async () => {
+    const { source, todo } = await setup(() => ({
+      act: () => Promise.reject(new MailError('unavailable', 'down')),
+    }))
+    open({ source })
+    await until(() => listed().length > 0)
+    await doneOnRow()
+    await until(() => toasts.some((toast) => toast.message === 'Not done'))
+    await until(() => listed()[0] === at(todo, 0).id)
+  })
+
+  test('Done in Reading archives, and there is no Snooze', async () => {
+    const { source, memory, reading } = await setup()
+    const first = at(reading, 0)
+    open({ source, location: { tab: 'reading' } })
+    await until(() => listed().includes(first.id))
+    expect(buttonNamed('Snooze')).toBeUndefined()
+    await doneOnRow()
+    await until(() => !listed().includes(first.id))
+    expect((await memory.conversation(first.id)).row.folder).toBe('archive')
+  })
+
+  test('Task makes one task and links it, and a link that failed is tried again alone', async () => {
+    let refuse = true
+    const { source, memory, todo } = await setup((held) => ({
+      link: (id, link) => {
+        if (!refuse) return held.link(id, link)
+        refuse = false
+        return Promise.reject(new MailError('unavailable', 'down'))
+      },
+    }))
+    const conversations = await Promise.all(todo.map((entry) => memory.conversation(entry.id)))
+    const row = conversations.find(({ links }) => !links.some(({ kind }) => kind === 'task'))?.row
+    if (row === undefined) throw new Error('the seed has no mail without a task')
+    const made: string[] = []
+    open({
+      source,
+      location: { tab: 'inbox', conversation: row.id },
+      createTask: async ({ id, subject: title }) => {
+        made.push(id)
+        return { ref: 'T-1', href: 'https://example.com/T-1', title }
+      },
+    })
+    await opened(row)
+    await pressInMail('Task')
+    await until(() => toasts.some((toast) => toast.message.startsWith('Task made, not linked')))
+    await pressInMail('Task')
+    await until(() => toasts.some((toast) => toast.message === 'Task made'))
+    expect(made).toEqual([row.id])
+    const { links } = await memory.conversation(row.id)
+    expect(links).toContainEqual({
+      kind: 'task',
+      ref: 'T-1',
+      href: 'https://example.com/T-1',
+      title: row.subject,
+    })
+    await until(() => document.querySelector('a[href="https://example.com/T-1"]'))
+    expect(buttonNamed('Task')).toBeUndefined()
+  })
+
+  test('a change at the source shows without a reload', async () => {
+    const { source, memory, todo } = await setup()
+    const first = at(todo, 0)
+    open({ source })
+    await until(() => listed().includes(first.id))
+    const before = tabs()[0]
+    await act(async () => {
+      await memory.act([first.id], { type: 'state', state: 'done' }, 'elsewhere')
+    })
+    await until(() => !listed().includes(first.id))
+    expect(tabs()[0]).not.toBe(before)
+  })
+
+  test('opening an unread mail marks it read', async () => {
+    const { source, memory, reading } = await setup()
+    const row = reading.find((entry) => entry.unread)
+    if (row === undefined) throw new Error('the seed has no unread mail to read')
+    open({ source, location: { tab: 'reading', conversation: row.id } })
+    await opened(row)
+    for (let i = 0; i < 100 && (await memory.conversation(row.id)).row.unread; i += 1) {
+      await pause(10)
+    }
+    expect((await memory.conversation(row.id)).row.unread).toBe(false)
+  })
+
+  test('a mail that did not leave is one line, and opens its own draft', async () => {
+    const memory = createMemorySource({ data: seedMail({ now: new Date() }) })
+    const draft = await memory.draft.save({
+      accountId: at((await memory.list()).items, 0).accountId,
+      conversationId: null,
+      mode: 'new',
+      to: [],
+      cc: [],
+      bcc: [],
+      subject: 'The invoice',
+      html: '<p>Here it is</p>',
+      text: 'Here it is',
+      attachments: [],
+    })
+    const item = { id: 'o1', draftId: draft.id, subject: draft.subject } as OutboxItem
+    const source: MailSource = {
+      ...memory,
+      outbox: async () => [
+        { ...item, id: 'o2', draftId: 'gone', status: 'failed' },
+        { ...item, status: 'failed' },
+      ],
+    }
+    open({ source })
+    await until(() => document.querySelector('[data-slot="mail-stuck"]'))
+    const lines = [...document.querySelectorAll('[data-slot="mail-stuck"]')].map(textOf)
+    expect(lines).toEqual(['Not sentThe invoiceOpen draft'])
+    await press('Open draft')
+    await until(() => document.querySelector('.ProseMirror')?.textContent === 'Here it is')
+  })
+
+  test('Done on a row leaves a new mail being written alone', async () => {
+    const { source, todo } = await setup()
+    const first = at(todo, 0)
+    const places = open({ source, location: { tab: 'inbox', conversation: first.id } })
+    await opened(first)
+    await press('Write')
+    await until(() => document.body.textContent?.includes('New mail'))
+    await doneOnRow()
+    await until(() => !listed().includes(first.id))
+    expect(document.body.textContent).toContain('New mail')
+    expect(places).toEqual([])
+  })
+
+  test('a page that does not come says so, and the rows stay', async () => {
+    const { source } = await setup((memory) => ({
+      list: (options) =>
+        options?.cursor === undefined
+          ? memory.list({ ...options, limit: 2 })
+          : Promise.reject(new MailError('invalid', 'no such cursor')),
+    }))
+    open({ source })
+    await until(() => toasts.some((toast) => toast.message === 'Could not load more mail'))
+    expect(listed()).toHaveLength(2)
+  })
+
+  test('a mail that is gone says so', async () => {
+    const { source } = await setup()
+    open({ source, location: { tab: 'inbox', conversation: 'nowhere' } })
+    await until(() => document.body.textContent?.includes('This mail is no longer here.'))
+  })
+
+  test('an empty tab says what is empty', async () => {
+    const source = createMemorySource({
+      data: { ...seedMail({ now: new Date() }), conversations: [] },
+    })
+    open({ source })
+    await until(() => document.body.textContent?.includes('Nothing to do.'))
+  })
+})

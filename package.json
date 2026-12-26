@@ -2,12 +2,13 @@
   "name": "basalt-ui-mail-monorepo",
   "private": true,
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "type": "module",
   "scripts": {
-    "fmt": "bun fmt --no-script --ignore-path=.gitignore packages scripts *.json *.md",
-    "fmt:check": "bun fmt --no-script --check --ignore-path=.gitignore packages scripts *.json *.md",
+    "fmt": "bun fmt --no-script --ignore-path=.gitignore packages apps scripts *.json *.md",
+    "fmt:check": "bun fmt --no-script --check --ignore-path=.gitignore packages apps scripts *.json *.md",
     "format": "bun run fmt",
     "lint": "basalt-ui lint",
     "lint:basalt": "bun lint --no-script --report-unused-disable-directives-severity=error . && basalt-ui lint --no-oxlint && basalt-ui doctor && basalt-ui sync --check",

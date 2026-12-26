@@ -31,6 +31,7 @@ import type {
 import { freshDraft, originalOf } from './draft.js'
 import type { DraftMode } from './draft.js'
 import { textToHtml } from './editor-html.js'
+import { newKey } from './key.js'
 import { Recipients, parseAddress } from './recipients.js'
 import { trackSend } from './send.js'
 import type { SendOutcome } from './send.js'
@@ -45,6 +46,10 @@ export type ComposerProps = {
   mode: DraftMode
   /** The conversation answered or forwarded; absent for a new mail. */
   conversation?: Conversation | undefined
+  /** Opens this saved draft instead of the newest one of the mode and conversation. */
+  draftId?: string | undefined
+  /** Takes focus once it is drawn: the recipients where they show, else the text. */
+  autoFocus?: boolean | undefined
   /** Asks the owner to unlock; true sends again. Without it a locked send keeps the draft. */
   unlock?: (() => Promise<boolean>) | undefined
   /** The mail has left, or the draft was discarded. */
@@ -52,8 +57,9 @@ export type ComposerProps = {
 }
 
 export function Composer(props: ComposerProps): ReactElement {
-  // One composer per mode and conversation: another one starts from its own draft.
-  return <ComposerFor key={`${props.mode}:${props.conversation?.row.id ?? ''}`} {...props} />
+  // One composer per mode, conversation and draft: another one starts from its own draft.
+  const { mode, conversation, draftId = '' } = props
+  return <ComposerFor key={`${mode}:${conversation?.row.id ?? ''}:${draftId}`} {...props} />
 }
 
 type Loaded = { draft: Draft; accounts: MailAccount[]; pending: OutboxItem | undefined }
@@ -67,7 +73,9 @@ async function heldDraft(
   source: MailSource,
   mode: DraftMode,
   conversation: Conversation | undefined,
+  draftId: string | undefined,
 ): Promise<SavedDraft | undefined> {
+  if (draftId !== undefined) return source.draft.get(draftId)
   // Write continues the newest unsent new mail.
   if (mode === 'new') return (await source.draft.list()).find((draft) => draft.mode === 'new')
   const id = conversation?.draftId
@@ -85,10 +93,11 @@ async function load(
   source: MailSource,
   mode: DraftMode,
   conversation: Conversation | undefined,
+  wanted: string | undefined,
 ): Promise<Loaded> {
   const [accounts, held, outbox] = await Promise.all([
     source.accounts(),
-    heldDraft(source, mode, conversation),
+    heldDraft(source, mode, conversation, wanted),
     source.outbox(),
   ])
   const draftId = held?.id ?? conversation?.draftId
@@ -102,7 +111,7 @@ async function load(
 }
 
 function ComposerFor(props: ComposerProps): ReactElement {
-  const { source, mode, conversation } = props
+  const { source, mode, conversation, draftId } = props
   const [loaded, setLoaded] = useState<Loaded | 'failed' | null>(null)
   const [round, setRound] = useState(0)
   // The conversation as first handed in is the one answered: a later read of it must not restart the draft.
@@ -113,7 +122,7 @@ function ComposerFor(props: ComposerProps): ReactElement {
     const read = async (): Promise<void> => {
       let next: Loaded | 'failed'
       try {
-        next = await load(source, mode, opened)
+        next = await load(source, mode, opened, draftId)
       } catch {
         next = 'failed'
       }
@@ -123,7 +132,7 @@ function ComposerFor(props: ComposerProps): ReactElement {
     return () => {
       current = false
     }
-  }, [source, mode, opened, round])
+  }, [source, mode, opened, draftId, round])
 
   if (loaded === null) return <div data-slot="composer" aria-busy="true" />
   if (loaded === 'failed') {
@@ -146,8 +155,6 @@ function ComposerFor(props: ComposerProps): ReactElement {
 }
 
 const codeOf = (error: unknown): string => (error instanceof MailError ? error.code : 'unavailable')
-
-const newKey = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 const sizeOf = (files: readonly { size: number }[]): number =>
   files.reduce((sum, file) => sum + file.size, 0)
@@ -213,6 +220,7 @@ function ComposerForm({
   source,
   mode,
   conversation,
+  autoFocus = false,
   unlock,
   onClose,
   loaded,
@@ -240,6 +248,7 @@ function ComposerForm({
   const attachFailures = useRef(0)
   const typed = useRef({ to: '', cc: '', bcc: '' })
   const alive = useRef(true)
+  const recipientFields = useRef<HTMLDivElement>(null)
 
   /** Writes run one at a time, so a slow save never creates a second draft or overtakes a later one. */
   const queue = <T,>(write: () => Promise<T>): Promise<T> => {
@@ -525,6 +534,10 @@ function ComposerForm({
     }
   }, [])
 
+  useEffect(() => {
+    if (autoFocus) recipientFields.current?.querySelector('input')?.focus()
+  }, [autoFocus])
+
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return
     event.preventDefault()
@@ -571,7 +584,7 @@ function ComposerForm({
   return (
     <div data-slot="composer" className="flex min-w-0 flex-col gap-3" onKeyDownCapture={onKeyDown}>
       {expanded ? (
-        <div className="flex min-w-0 flex-col gap-2">
+        <div ref={recipientFields} className="flex min-w-0 flex-col gap-2">
           {draft.mode === 'new' && accounts.length > 1 && (
             <FromAccount
               accounts={accounts}
@@ -604,6 +617,7 @@ function ComposerForm({
           initialHtml={seed.html}
           label={label}
           toolbar={active}
+          autoFocus={autoFocus && !expanded}
           onChange={(html, text) => {
             if (html === (latest.current.html ?? '') && text === latest.current.text) return
             change({ html: html === '' ? null : html, text })

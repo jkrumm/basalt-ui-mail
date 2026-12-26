@@ -6,9 +6,8 @@
   "trailingComma": "all",
   "semi": false,
   "ignorePatterns": [
-    ".basalt/**",
+    "**/.basalt/**",
     ".claude/**",
-    "apps/**",
     "spikes/**",
     ".oxlintrc.basalt.json",
     ".stylelintrc.basalt.json",
