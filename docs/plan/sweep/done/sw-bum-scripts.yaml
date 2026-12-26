@@ -6,6 +6,8 @@ paths:
   - "packages/basalt-ui-mail/scripts/copy-assets.mjs"
   - "packages/basalt-ui-mail/tsup.config.ts"
   - "AGENTS.md"
+issue: 10787
+outcome: done
 facts:
   why: |-
     About 80 lines were copied from other repos: a one-time npm setup that is done (0.2.0 is published), and build settings for file types src does not hold.
