@@ -52,7 +52,7 @@ published and npm still serves the previous version: do not release again. Nobod
   and release within two days or npm drops the publisher.
 - A red `publish.yml` leaves a tag npm lacks: `make release` publishes it again while no newer releasing commit exists.
 
-<!-- basalt:begin 3.58.0 -->
+<!-- basalt:begin 3.60.0 -->
 
 ## basalt-ui (managed — do not hand-edit)
 

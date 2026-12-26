@@ -244,7 +244,6 @@ function Sealed({
       // Never let this run scripts: beside `allow-same-origin` a mail script could then lift the sandbox.
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       referrerPolicy="no-referrer"
-      // oxlint-disable-next-line basalt/untrusted-markdown -- the sandbox runs no script, docs/spikes/html.md upstream:11573
       srcDoc={srcdoc}
       onLoad={attach}
       className="box-border block w-full rounded-chip border-0 bg-(--sheet) p-3"

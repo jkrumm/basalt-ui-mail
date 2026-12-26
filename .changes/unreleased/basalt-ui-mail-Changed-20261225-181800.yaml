@@ -1,4 +1,4 @@
 project: basalt-ui-mail
 kind: Changed
-body: 'The `basalt-ui` peer range now starts at 3.58.0.'
+body: 'The `basalt-ui` peer range now starts at 3.60.0.'
 time: 2026-12-25T18:18:00.000000+01:00
