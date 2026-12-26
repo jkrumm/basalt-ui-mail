@@ -1,0 +1,13 @@
+{
+  "entry": [
+    "packages/basalt-ui-mail/tests/frame/frame.measure.ts",
+    "packages/basalt-ui-mail/tests/frame/host.tsx",
+    "packages/basalt-ui-mail/src/tokens.css",
+    "packages/basalt-ui-mail/src/basalt.tokens.css",
+    "spikes/**/*.{ts,tsx}",
+    ".basalt/hook.mjs"
+  ],
+  "ignorePatterns": [
+    "!.basalt/**"
+  ]
+}
