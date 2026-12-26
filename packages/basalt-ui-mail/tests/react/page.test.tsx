@@ -357,6 +357,45 @@ describe('the mail page', () => {
     expect((await memory.conversation(row.id)).row.unread).toBe(false)
   })
 
+  test('a mail that arrives while its conversation is open stays unread', async () => {
+    const { source, memory, todo } = await setup()
+    const row = todo.find((entry) => !entry.unread)
+    if (row === undefined) throw new Error('the seed has no read mail to do')
+    const { messages } = await memory.conversation(row.id)
+    const [message] = messages
+    if (message === undefined) throw new Error('the mail has no message')
+    open({ source, location: { tab: 'inbox', conversation: row.id } })
+    await opened(row)
+    await pause(50)
+    const arrived = { ...message, id: 'arrived', outgoing: false, at: new Date().toISOString() }
+    await act(async () =>
+      memory.deliver(
+        { ...arrived, conversationId: row.id, accountId: row.accountId, subject: row.subject },
+        { lane: 'people', state: 'todo' },
+      ),
+    )
+    await pause(100)
+    expect((await memory.conversation(row.id)).row.unread).toBe(true)
+  })
+
+  test('Undo after a move to another tab restores the mail and leaves the owner there', async () => {
+    const { source, memory, todo } = await setup()
+    const first = at(todo, 0)
+    const places = open({ source, location: undefined })
+    await until(() => listed().includes(first.id))
+    await act(async () =>
+      document.querySelector<HTMLElement>(`[data-mail-open="${first.id}"]`)?.click(),
+    )
+    await opened(first)
+    await pressInMail('Done')
+    await until(() => toasts.some((toast) => toast.message === 'Done'))
+    const waiting = [...document.querySelectorAll<HTMLElement>('[role="tab"]')][1]
+    await act(async () => waiting?.click())
+    await undo('Done')
+    expect((await memory.conversation(first.id)).row.state).toBe('todo')
+    expect(places.at(-1)).toMatchObject({ tab: 'waiting' })
+  })
+
   test('a mail that did not leave is one line, and opens its own draft', async () => {
     const memory = createMemorySource({ data: seedMail({ now: new Date() }) })
     const draft = await memory.draft.save({

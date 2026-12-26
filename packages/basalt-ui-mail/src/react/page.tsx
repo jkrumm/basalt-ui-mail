@@ -160,6 +160,10 @@ function Screen(props: MailPageProps): ReactElement {
     go({ ...location, conversation })
   }
 
+  // An Undo comes seconds later: it reopens its mail only while the owner is still there.
+  const latest = useRef({ tab, writing })
+  latest.current = { tab, writing }
+
   /** Settles a mail. The open one gives way to the next in the list, and an Undo brings it back. */
   const settle = (row: ConversationRow, action: Action, toast: [string, string]): void => {
     const leaves = !(tab === 'snoozed' && action.type === 'snooze')
@@ -172,7 +176,13 @@ function Screen(props: MailPageProps): ReactElement {
       row,
       action,
       { done: toast[0], failed: toast[1] },
-      { leaves, onUndone: () => wasOpen && leaves && open(row.id) },
+      {
+        leaves,
+        onUndone: () => {
+          const { tab: here, writing: busy } = latest.current
+          if (wasOpen && leaves && here === tab && busy === null) open(row.id)
+        },
+      },
     )
   }
   // A lane without states has no Done of its own: what is read there leaves the inbox.
@@ -445,13 +455,15 @@ function Reader({ id, ...props }: ReaderProps): ReactElement {
   // Once per opening: a mail that arrives while the owner reads stays unread until they come back.
   const seen = useRef(false)
   const unread = result.data?.row.unread === true
+  // An answer of an earlier opening, still being read again, decides nothing.
+  const answered = result.isSuccess && !result.isFetching
   const markRead = useRef(writes.read)
   markRead.current = writes.read
   useEffect(() => {
-    if (!unread || seen.current) return
+    if (!answered || seen.current) return
     seen.current = true
-    markRead.current(id)
-  }, [id, unread])
+    if (unread) markRead.current(id)
+  }, [id, unread, answered])
 
   const gone = phase.error instanceof MailError && phase.error.code === 'not-found'
   if (conversation === undefined && phase.isError && !gone) {
