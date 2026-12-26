@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import type { ReactElement } from 'react'
-import { act } from 'react'
+import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { notify } from 'basalt-ui'
@@ -393,6 +393,44 @@ describe('the mail page', () => {
     await undo('Done')
     expect((await memory.conversation(first.id)).row.state).toBe('todo')
     expect(places.at(-1)?.conversation).toBe(third.id)
+  })
+
+  test('Undo leaves a search changed since Done where it is', async () => {
+    const { source, memory, todo } = await setup()
+    const first = at(todo, 0)
+    const places: MailLocation[] = []
+    let search = (_query: string): void => {}
+    function Host(): ReactElement {
+      const [location, setLocation] = useState<MailLocation>({
+        tab: 'inbox',
+        conversation: first.id,
+      })
+      search = (query) => setLocation((old) => ({ ...old, query }))
+      return (
+        <MailPage
+          source={source}
+          location={location}
+          onLocationChange={(next) => {
+            places.push(next)
+            setLocation(next)
+          }}
+        />
+      )
+    }
+    mount(
+      <>
+        <Host />
+        <ToastHost />
+      </>,
+    )
+    await opened(first)
+    await until(() => listed().includes(first.id))
+    await pressInMail('Done')
+    await opened(at(todo, 1))
+    act(() => search('from:noor'))
+    await undo('Done')
+    expect((await memory.conversation(first.id)).row.state).toBe('todo')
+    expect(places.map((place) => place.conversation)).toEqual([at(todo, 1).id])
   })
 
   test('Undo after a move to another tab restores the mail and leaves the owner there', async () => {

@@ -92,6 +92,9 @@ export function MailPage(props: MailPageProps): ReactElement {
 /** What the mail pane holds in place of the open mail: a new mail, or a saved draft opened by hand. */
 type Writing = { draftId?: string | undefined }
 
+const samePlace = (a: MailLocation, b: MailLocation): boolean =>
+  a.tab === b.tab && a.conversation === b.conversation && (a.query ?? '') === (b.query ?? '')
+
 /** Whether Done has something left to do on a row. */
 const isOpen = (row: ConversationRow): boolean =>
   row.state === null ? row.folder === 'inbox' : row.state !== 'done'
@@ -172,12 +175,11 @@ function Screen(props: MailPageProps): ReactElement {
     const leaves = !(tab === 'snoozed' && action.type === 'snooze')
     const moves = leaves && writing === null && row.id === openId
     const at = rows.findIndex((entry) => entry.id === row.id)
-    const next = at === -1 ? undefined : rows[at + 1]?.id
-    if (moves) open(next)
+    const left = { ...location, conversation: at === -1 ? undefined : rows[at + 1]?.id }
+    if (moves) open(left.conversation)
     const onUndone = (): void => {
       const now = latest.current
-      const stayed = now.location.tab === tab && now.location.conversation === next
-      if (moves && stayed && now.writing === null) now.open(row.id)
+      if (moves && now.writing === null && samePlace(now.location, left)) now.open(row.id)
     }
     void writes.settle(row, action, { done: toast[0], failed: toast[1] }, { leaves, onUndone })
   }
