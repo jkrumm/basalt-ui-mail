@@ -12,6 +12,8 @@ needs:
   - "basalt-server:sw-pkg-release-core"
 gates:
   - release: "basalt-config@>=2.1.0"
+issue: 11642
+outcome: done
 facts:
   why: |-
     Four repos carry the same git.ts, release-plan.ts, release-notes.ts and release.sh, about 540 lines each. basalt-config now ships them once, with the tests this repo lacks.
