@@ -160,30 +160,26 @@ function Screen(props: MailPageProps): ReactElement {
     go({ ...location, conversation })
   }
 
-  // An Undo comes seconds later: it reopens its mail only while the owner is still there.
-  const latest = useRef({ tab, writing })
-  latest.current = { tab, writing }
+  // An Undo comes seconds later, when the owner may be elsewhere: it asks where they are then.
+  const latest = useRef({ location, writing, open })
+  latest.current = { location, writing, open }
 
-  /** Settles a mail. The open one gives way to the next in the list, and an Undo brings it back. */
+  /**
+   * Settles a mail. The open one gives way to the next in the list. An Undo brings it back, and reopens it only for an
+   * owner who has not moved since.
+   */
   const settle = (row: ConversationRow, action: Action, toast: [string, string]): void => {
     const leaves = !(tab === 'snoozed' && action.type === 'snooze')
-    const wasOpen = writing === null && row.id === openId
-    if (wasOpen && leaves) {
-      const at = rows.findIndex((entry) => entry.id === row.id)
-      open(at === -1 ? undefined : rows[at + 1]?.id)
+    const moves = leaves && writing === null && row.id === openId
+    const at = rows.findIndex((entry) => entry.id === row.id)
+    const next = at === -1 ? undefined : rows[at + 1]?.id
+    if (moves) open(next)
+    const onUndone = (): void => {
+      const now = latest.current
+      const stayed = now.location.tab === tab && now.location.conversation === next
+      if (moves && stayed && now.writing === null) now.open(row.id)
     }
-    void writes.settle(
-      row,
-      action,
-      { done: toast[0], failed: toast[1] },
-      {
-        leaves,
-        onUndone: () => {
-          const { tab: here, writing: busy } = latest.current
-          if (wasOpen && leaves && here === tab && busy === null) open(row.id)
-        },
-      },
-    )
+    void writes.settle(row, action, { done: toast[0], failed: toast[1] }, { leaves, onUndone })
   }
   // A lane without states has no Done of its own: what is read there leaves the inbox.
   const done = (row: ConversationRow): void =>

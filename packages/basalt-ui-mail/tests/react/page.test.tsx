@@ -378,6 +378,23 @@ describe('the mail page', () => {
     expect((await memory.conversation(row.id)).row.unread).toBe(true)
   })
 
+  test('Undo leaves a mail opened since Done where it is', async () => {
+    const { source, memory, todo } = await setup()
+    const [first, third] = [at(todo, 0), at(todo, 2)]
+    const pick = (row: ConversationRow) =>
+      act(async () => document.querySelector<HTMLElement>(`[data-mail-open="${row.id}"]`)?.click())
+    const places = open({ source, location: undefined })
+    await until(() => listed().includes(first.id))
+    await pick(first)
+    await opened(first)
+    await pressInMail('Done')
+    await opened(at(todo, 1))
+    await pick(third)
+    await undo('Done')
+    expect((await memory.conversation(first.id)).row.state).toBe('todo')
+    expect(places.at(-1)?.conversation).toBe(third.id)
+  })
+
   test('Undo after a move to another tab restores the mail and leaves the owner there', async () => {
     const { source, memory, todo } = await setup()
     const first = at(todo, 0)
