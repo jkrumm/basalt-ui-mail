@@ -44,8 +44,11 @@ published and npm still serves the previous version: do not release again. Nobod
   0.1.0, and while the major is 0 a breaking commit bumps the minor. The tree holds `0.0.0`, the tag is the version.
 - Notes: changie fragments, one per user-visible change (`bunx changie new --projects basalt-ui-mail`). A first,
   minor or major release also needs `.changes/unreleased/basalt-ui-mail.lead.md`. The GitHub releases are the changelog.
-- npm trusts this repo's `publish.yml` by file name: renaming it stops publishing. No npm token exists.
-  `scripts/npm-bootstrap.sh` set that up once.
+- npm trusts this repo's `publish.yml` by file name: renaming it stops publishing. No npm token exists. A package
+  name npm does not have yet is set up once: `npm login`, publish an empty 0.0.0 placeholder under that name (npm
+  trusts a publisher only on a package that exists), then
+  `npm trust github <package> --repo <owner>/<repo> --file publish.yml --allow-publish --yes` (npm 11.15 or later),
+  and release within two days or npm drops the publisher.
 - A red `publish.yml` leaves a tag npm lacks: `make release` publishes it again while no newer releasing commit exists.
 
 <!-- basalt:begin 3.58.0 -->
