@@ -94,7 +94,41 @@ async function open(conversation?: (todo: ConversationRow[]) => string) {
   return { source, todo, places }
 }
 
+/** A finger on a list row, dragged `by` px sideways and lifted. */
+async function swipe(id: string, by: number): Promise<void> {
+  const button = await until(() => find(row(id)))
+  const target = button.closest<HTMLElement>('[data-slot="mail-row"]')
+  if (target === null) throw new Error('the row is not a mail row')
+  // happy-dom lays nothing out, and a swipe is measured against the row's width.
+  target.getBoundingClientRect = () => ({ width: PHONE_PX }) as DOMRect
+  const touch = async (type: string, x: number): Promise<void> => {
+    const event = new window.Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'touches', { value: [{ clientX: x, clientY: 0 }] })
+    await act(async () => void target.dispatchEvent(event))
+  }
+  await touch('touchstart', 200)
+  await touch('touchmove', 200 + by)
+  await touch('touchend', 200 + by)
+}
+
 describe('the mail page on a phone', () => {
+  test('a swipe toward the end of a row is Done', async () => {
+    const { source, todo } = await open()
+    const first = todo[0]!
+    await swipe(first.id, 250)
+    await until(() => find(row(first.id)) === undefined)
+    expect((await source.conversation(first.id)).row.state).toBe('done')
+  })
+
+  test('a swipe toward the start of a row opens the snooze menu', async () => {
+    const { source, todo } = await open()
+    const first = todo[0]!
+    await swipe(first.id, -250)
+    await click('button', 'Tomorrow 08:00')
+    await until(() => find(row(first.id)) === undefined)
+    expect((await source.conversation(first.id)).row.state).toBe('snoozed')
+  })
+
   test('the open mail takes the page, and its back link "Mail" clears the conversation', async () => {
     const { places } = await open((todo) => todo[0]!.id)
     await until(() => find(MAIL))

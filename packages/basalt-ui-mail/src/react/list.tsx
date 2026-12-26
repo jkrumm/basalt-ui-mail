@@ -138,6 +138,8 @@ export function ConversationList({
       active={activeId}
       onActiveChange={onOpen}
       actions={actions}
+      // Toward the end side is Done, toward the start side Snooze; a list without the action does not swipe there.
+      swipe={{ start: { action: 'done', tone: 'good' }, end: 'snooze' }}
       groupOf={inbox ? (item) => groupById.get(item.id) ?? NEW : undefined}
       hasMore={hasMore}
       onLoadMore={onLoadMore}
