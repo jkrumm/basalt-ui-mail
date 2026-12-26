@@ -1,7 +1,8 @@
 /**
  * `MailPage`: the whole mail client over one `MailSource`. One bar (the tabs with their counts, and Write), the list
  * of the tab, the open mail with its reply, and its context beside it from the `wide` tier of the mail pane, else behind
- * a button. It fills the height its parent gives it and holds its own query client; the host mounts basalt-ui's
+ * a button. On a phone the open mail takes the whole page, and writing and the context open as full-height sheets. It
+ * fills the height its parent gives it and holds its own query client; the host mounts basalt-ui's
  * `<ToastHost />` once, which carries every Undo.
  */
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +11,15 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Mail, PanelRight, SquarePen } from 'lucide-react'
 import { externalField, notify, useNow } from 'basalt-ui'
 import { createQueryClient, shotState, shouldRetryQuery } from 'basalt-ui/data'
-import { EmptyState, Heading, Page, PageBar, QueryState, SplitPage } from 'basalt-ui/page'
+import {
+  EmptyState,
+  Heading,
+  Page,
+  PageBar,
+  QueryState,
+  SplitPage,
+  useSizeClass,
+} from 'basalt-ui/page'
 import { Badge } from 'basalt-ui/ui/badge'
 import { Button } from 'basalt-ui/ui/button'
 import { ScrollArea } from 'basalt-ui/ui/scroll-area'
@@ -161,13 +170,17 @@ function Screen(props: MailPageProps): ReactElement {
   }
 
   const counts = useQuery(countsQuery()).data
+  // Chrome only: a phone mounts sheets where a wider screen writes in place.
+  const phone = useSizeClass() === 'compact'
+  // On a phone the open mail takes the whole page, bar included.
+  const bar = !phone || openId === undefined
   // The counts widen the tabs once the bar has scrolled to the selected one, upstream:11828.
   const counted = counts !== undefined
   useEffect(() => {
     root.current
       ?.querySelector('[role="tab"][aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'center' })
-  }, [tab, counted])
+  }, [tab, counted, bar])
 
   useWatch(source)
   const writes = useWrites(source, createTask)
@@ -271,7 +284,18 @@ function Screen(props: MailPageProps): ReactElement {
   const badge = (count = 0) => (count > 0 ? { count } : {})
   const { label, empty } = TABS.find((entry) => entry.value === tab) ?? TABS[0]!
   const settled = !feed.phase.isPending && !feed.phase.isError
-  const selected = writing !== null || openId !== undefined
+  const selected = openId !== undefined || (!phone && writing !== null)
+
+  const newMail = (held: Writing): ReactNode => (
+    <Composer
+      source={source}
+      mode="new"
+      draftId={held.draftId}
+      autoFocus
+      unlock={unlock}
+      onClose={() => setWriting(null)}
+    />
+  )
 
   const list = (): ReactNode => (
     <div
@@ -323,21 +347,14 @@ function Screen(props: MailPageProps): ReactElement {
   )
 
   const detail = (): ReactNode => {
-    if (writing !== null) {
+    if (writing !== null && !phone) {
       return (
         <Pane>
           <Column label="New mail">
             <Heading level={2} size="headline">
               New mail
             </Heading>
-            <Composer
-              source={source}
-              mode="new"
-              draftId={writing.draftId}
-              autoFocus
-              unlock={unlock}
-              onClose={() => setWriting(null)}
-            />
+            {newMail(writing)}
           </Column>
         </Pane>
       )
@@ -358,6 +375,7 @@ function Screen(props: MailPageProps): ReactElement {
             onSnooze={snooze}
             onMove={move}
             onAct={apply}
+            phone={phone}
             page={root}
           />
         </Pane>
@@ -377,52 +395,89 @@ function Screen(props: MailPageProps): ReactElement {
   return (
     <div ref={root} className="contents">
       <Page area="mail" fill landmark>
-        <PageBar
-          title="Mail"
-          tabs={{
-            label: 'Mail',
-            state: externalField<MailTab>(
-              {
-                get: () => tab,
-                set: (next) => {
-                  setWriting(null)
-                  go({ tab: next, query })
+        {bar && (
+          <PageBar
+            title="Mail"
+            tabs={{
+              label: 'Mail',
+              state: externalField<MailTab>(
+                {
+                  get: () => tab,
+                  set: (next) => {
+                    setWriting(null)
+                    go({ tab: next, query })
+                  },
+                  subscribe: () => () => {},
                 },
-                subscribe: () => () => {},
+                { key: 'mail-tab', kind: 'enum', fallback: 'inbox', options: TABS },
+              ),
+              badges: {
+                inbox: badge(counts && counts.states.todo + counts.states.new),
+                waiting: badge(counts?.states.waiting),
+                snoozed: badge(counts?.states.snoozed),
+                reading: badge(unread > 99 ? 0 : unread),
               },
-              { key: 'mail-tab', kind: 'enum', fallback: 'inbox', options: TABS },
-            ),
-            badges: {
-              inbox: badge(counts && counts.states.todo + counts.states.new),
-              waiting: badge(counts?.states.waiting),
-              snoozed: badge(counts?.states.snoozed),
-              reading: badge(unread > 99 ? 0 : unread),
-            },
-            // The badge takes a number alone, so the capped count is part of the label, upstream:11823.
-            labels: unread > 99 ? { reading: 'Reading 99+' } : {},
-          }}
-          actions={[
-            {
-              id: 'write',
-              label: 'Write',
-              icon: SquarePen,
-              mobile: 'bar',
-              onClick: () => setWriting({}),
-            },
-          ]}
-        />
+              // The badge takes a number alone, so the capped count is part of the label, upstream:11823.
+              labels: unread > 99 ? { reading: 'Reading 99+' } : {},
+            }}
+            actions={[
+              {
+                id: 'write',
+                label: 'Write',
+                // A phone's bar draws an icon alone: without one the word shows.
+                ...(phone ? {} : { icon: SquarePen }),
+                mobile: 'bar',
+                onClick: () => setWriting({}),
+              },
+            ]}
+          />
+        )}
         <SplitPage
           selected={selected}
           onBack={() => (writing === null ? open(undefined) : setWriting(null))}
-          backLabel={label}
+          backLabel="Mail"
           scroll="panes"
           resize={{ id: 'mail', initial: 368, min: 280, max: 640 }}
           list={list}
           detail={detail}
         />
       </Page>
+      {phone && writing !== null && (
+        <FullSheet title="New mail" onClose={() => setWriting(null)}>
+          {newMail(writing)}
+        </FullSheet>
+      )}
       {keyboardHelp && <HelpSheet open={help} onOpenChange={setHelp} />}
     </div>
+  )
+}
+
+/** A full-height sheet that is open for as long as it is mounted. */
+function FullSheet({
+  title,
+  onClose,
+  children,
+}: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}): ReactElement {
+  return (
+    <Sheet
+      open
+      present="bottom"
+      fill
+      snapPoints={['full']}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <SheetContent title={title}>
+        <ScrollArea aria-label={title}>
+          <div className="px-4 py-3">{children}</div>
+        </ScrollArea>
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -512,6 +567,8 @@ type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'no
   onSnooze: (row: ConversationRow, until: string) => void
   onMove: (row: ConversationRow, verdict: Verdict, label: string) => void
   onAct: (row: ConversationRow, act: MoreAct) => void
+  /** Writing and the context open as sheets, and the context's button moves into More. */
+  phone: boolean
   /** The page's root: its keys rest outside it. */
   page: RefObject<HTMLDivElement | null>
 }
@@ -555,6 +612,12 @@ function Reader({ id, ...props }: ReaderProps): ReactElement {
   return <OpenMail conversation={conversation} {...props} />
 }
 
+const REPLY_TITLE: Record<ReplyMode, string> = {
+  reply: 'Reply',
+  replyAll: 'Reply all',
+  forward: 'Forward',
+}
+
 type Answer = { mode: ReplyMode; draftId?: string | undefined; asked: boolean; round: number }
 
 function OpenMail({
@@ -570,6 +633,7 @@ function OpenMail({
   onSnooze,
   onMove,
   onAct,
+  phone,
   page,
 }: Omit<ReaderProps, 'id'> & { conversation: Conversation }): ReactElement {
   const { row, links } = conversation
@@ -594,15 +658,18 @@ function OpenMail({
   }, [resumed])
 
   const reply = (mode: ReplyMode): void => {
-    if (mode === answer.mode) {
+    if (mode === answer.mode && !phone) {
       replyBox.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus()
     } else setAnswer({ mode, asked: true, round: answer.round + 1 })
   }
+
+  const closeReply = (): void => setAnswer({ mode: 'reply', asked: false, round: answer.round + 1 })
 
   const makeTask = writes.task
   const canTask = makeTask !== undefined && !links.some((link) => link.kind === 'task')
   const [snoozing, setSnoozing] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [contextOpen, setContextOpen] = useState(false)
   useMailKey('done', isOpen(row) ? () => onDone(row) : undefined, page)
   useMailKey('reply', () => reply('reply'), page)
   useMailKey('replyAll', () => reply('replyAll'), page)
@@ -619,6 +686,19 @@ function OpenMail({
     />
   )
 
+  const composer = (
+    <Composer
+      key={answer.round}
+      source={source}
+      mode={answer.mode}
+      conversation={conversation}
+      draftId={answer.draftId}
+      autoFocus={answer.asked}
+      unlock={unlock}
+      onClose={closeReply}
+    />
+  )
+
   return (
     <Beside context={context}>
       <ConversationView
@@ -628,7 +708,6 @@ function OpenMail({
         onReply={reply}
         onDone={isOpen(row) ? () => onDone(row) : undefined}
         onSnooze={row.state === null ? undefined : (until) => onSnooze(row, until)}
-        onTask={canTask ? () => void makeTask(row) : undefined}
         onShowImages={(message) => void writes.showImages(message.from.address)}
         imageOrigin={imageOrigin}
         now={now}
@@ -643,33 +722,35 @@ function OpenMail({
               onOpenChange={setMoreOpen}
               onMove={(verdict, label) => onMove(row, verdict, label)}
               onAct={(act) => onAct(row, act)}
+              onTask={canTask ? () => void makeTask(row) : undefined}
+              onContext={phone ? () => setContextOpen(true) : undefined}
+              iconOnly={phone}
             />
-            <span className="inline-flex @wide:hidden">
-              <Sheet>
-                <SheetTrigger render={<Button variant="secondary" />}>
-                  <PanelRight />
-                  Context
-                </SheetTrigger>
-                <SheetContent title="Context">{context}</SheetContent>
-              </Sheet>
-            </span>
+            {!phone && (
+              <span className="inline-flex @wide:hidden">
+                <Sheet>
+                  <SheetTrigger render={<Button variant="secondary" />}>
+                    <PanelRight />
+                    Context
+                  </SheetTrigger>
+                  <SheetContent title="Context">{context}</SheetContent>
+                </Sheet>
+              </span>
+            )}
           </>
         }
-        reply={
-          <div ref={replyBox}>
-            <Composer
-              key={answer.round}
-              source={source}
-              mode={answer.mode}
-              conversation={conversation}
-              draftId={answer.draftId}
-              autoFocus={answer.asked}
-              unlock={unlock}
-              onClose={() => setAnswer({ mode: 'reply', asked: false, round: answer.round + 1 })}
-            />
-          </div>
-        }
+        reply={phone ? undefined : <div ref={replyBox}>{composer}</div>}
       />
+      {phone && answer.asked && (
+        <FullSheet title={REPLY_TITLE[answer.mode]} onClose={closeReply}>
+          {composer}
+        </FullSheet>
+      )}
+      {phone && contextOpen && (
+        <FullSheet title="Context" onClose={() => setContextOpen(false)}>
+          {context}
+        </FullSheet>
+      )}
     </Beside>
   )
 }

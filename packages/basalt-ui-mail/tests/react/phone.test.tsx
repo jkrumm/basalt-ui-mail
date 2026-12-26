@@ -1,0 +1,140 @@
+import { restoreDom } from '../setup/dom.ts'
+
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
+import { act, useState } from 'react'
+import type { ReactElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+
+import { createMemorySource } from '../../src/core/index.ts'
+import type { ConversationRow, MailSource } from '../../src/core/index.ts'
+import { MailPage } from '../../src/react/index.ts'
+import type { MailLocation } from '../../src/react/index.ts'
+import { seedMail } from '../../src/seed/index.ts'
+
+/** A phone's width: the size class basalt-ui reads through `matchMedia`. */
+const PHONE_PX = 390
+
+beforeAll(() => {
+  ;(
+    window as unknown as { happyDOM: { setViewport(size: { width: number }): void } }
+  ).happyDOM.setViewport({ width: PHONE_PX })
+})
+
+afterAll(async () => {
+  // Tiptap destroys an unmounted editor one tick later, while the window must still be there.
+  await new Promise((done) => setTimeout(done, 50))
+  restoreDom()
+})
+
+let mounted: { root: Root; node: HTMLElement } | undefined
+
+afterEach(() => {
+  act(() => mounted?.root.unmount())
+  mounted?.node.remove()
+  mounted = undefined
+  document.body.innerHTML = ''
+})
+
+const pause = (ms: number): Promise<void> => act(() => new Promise((done) => setTimeout(done, ms)))
+
+async function until<T>(read: () => T | null | undefined | false): Promise<T> {
+  for (let i = 0; i < 300; i += 1) {
+    const found = read()
+    if (found) return found
+    await pause(10)
+  }
+  throw new Error(`never came: ${document.body.textContent}`)
+}
+
+const find = (selector: string, text?: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>(selector)].find(
+    (node) => text === undefined || node.textContent?.trim() === text,
+  )
+
+const click = async (selector: string, text?: string): Promise<void> => {
+  const node = await until(() => find(selector, text))
+  await act(async () => node.click())
+}
+
+const row = (id: string) => `[data-mail-open="${id}"]`
+const MAIL = '[data-slot="conversation-view"]'
+const SHEET = '[data-slot="sheet-content"]'
+
+const tasked: string[] = []
+
+/** The page under a host that keeps the place it is told, as a router does. */
+async function open(conversation?: (todo: ConversationRow[]) => string) {
+  const source: MailSource = createMemorySource({ data: seedMail({ now: new Date() }) })
+  const { items: todo } = await source.list({ state: 'todo' })
+  const places: MailLocation[] = []
+  const first: MailLocation = { tab: 'inbox', conversation: conversation?.(todo) }
+  function Host(): ReactElement {
+    const [location, setLocation] = useState(first)
+    return (
+      <MailPage
+        source={source}
+        location={location}
+        onLocationChange={(next) => {
+          places.push(next)
+          setLocation(next)
+        }}
+        createTask={async ({ id }) => {
+          tasked.push(id)
+          return { ref: 'task-1', href: '#task-1', title: 'A task' }
+        }}
+      />
+    )
+  }
+  const node = document.createElement('div')
+  document.body.append(node)
+  const root = createRoot(node)
+  mounted = { root, node }
+  act(() => root.render(<Host />))
+  return { source, todo, places }
+}
+
+describe('the mail page on a phone', () => {
+  test('the open mail takes the page, and its back link "Mail" clears the conversation', async () => {
+    const { places } = await open((todo) => todo[0]!.id)
+    await until(() => find(MAIL))
+    expect(find('[role="tab"]')).toBeUndefined()
+    await click('[data-split-back]', 'Mail')
+    await until(() => find('[role="tab"]'))
+    expect(places.at(-1)?.conversation).toBeUndefined()
+  })
+
+  test('Task is in More, beside no button of its own', async () => {
+    const { todo } = await open((rows) => rows[0]!.id)
+    await until(() => find(MAIL))
+    expect(find(`${MAIL} button`, 'Task')).toBeUndefined()
+    await click(`${MAIL} button[aria-label="More"]`)
+    await click('[role="menuitem"]', 'Task')
+    await until(() => tasked.includes(todo[0]!.id))
+  })
+
+  test('the context opens from More as a sheet', async () => {
+    await open((todo) => todo[0]!.id)
+    await until(() => find(MAIL))
+    expect(find(`${MAIL} button`, 'Context')).toBeUndefined()
+    await click(`${MAIL} button[aria-label="More"]`)
+    await click('[role="menuitem"]', 'Context')
+    await until(() => find(`${SHEET} [data-slot="context-column"]`))
+  })
+
+  test('the reply is written in a sheet, never under the thread', async () => {
+    await open((todo) => todo[0]!.id)
+    await until(() => find(MAIL))
+    expect(find('[data-slot="composer"]')).toBeUndefined()
+    await click(`${MAIL} button`, 'Reply')
+    await until(() => find(`${SHEET} [data-slot="composer"]`))
+  })
+
+  test('Write opens a new mail in a sheet over the list', async () => {
+    const { todo } = await open()
+    await until(() => find(row(todo[0]!.id)))
+    await click('button', 'Write')
+    await until(() => find(`${SHEET} [data-slot="composer"]`))
+    expect(find(row(todo[0]!.id))).toBeDefined()
+  })
+})

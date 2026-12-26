@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: 'On a phone, an open mail takes the whole page with a "Mail" link back, and Write, replies and the context open as full-height sheets. Task moved into the More menu at every width.'
+time: 2026-12-26T13:35:00.000000+01:00

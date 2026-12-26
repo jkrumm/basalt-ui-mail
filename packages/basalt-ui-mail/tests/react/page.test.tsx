@@ -190,6 +190,13 @@ const pressInMail = async (label: string): Promise<void> => {
   await act(async () => button.click())
 }
 
+const pressKey = async (key: string): Promise<void> => {
+  const mail = await until(() => document.querySelector(MAIL))
+  await act(async () => {
+    mail.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+  })
+}
+
 /** The Done of the first row; a tab has that name too. */
 const doneOnRow = async (): Promise<void> => {
   const button = await until(() =>
@@ -316,9 +323,10 @@ describe('the mail page', () => {
       },
     })
     await opened(row)
-    await pressInMail('Task')
+    // Task sits in More, which this window draws no menu for; its key runs the same action.
+    await pressKey('t')
     await until(() => toasts.some((toast) => toast.message.startsWith('Task made, not linked')))
-    await pressInMail('Task')
+    await pressKey('t')
     await until(() => toasts.some((toast) => toast.message === 'Task made'))
     expect(made).toEqual([row.id])
     const { links } = await memory.conversation(row.id)

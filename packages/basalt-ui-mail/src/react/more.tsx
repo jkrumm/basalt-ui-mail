@@ -37,16 +37,39 @@ export type MoreMenuProps = {
   onOpenChange: (open: boolean) => void
   onMove: (verdict: Verdict, label: string) => void
   onAct: (act: MoreAct) => void
+  /** Makes a task of the mail. Omit it and there is no Task. */
+  onTask?: (() => void) | undefined
+  /** Shows the mail's context, where no button for it fits. Omit it and there is no Context. */
+  onContext?: (() => void) | undefined
+  /** Draws the trigger as its glyph alone, where the action row has no room for the word. */
+  iconOnly?: boolean | undefined
 }
 
-export function MoreMenu({ row, open, onOpenChange, onMove, onAct }: MoreMenuProps): ReactElement {
+export function MoreMenu({
+  row,
+  open,
+  onOpenChange,
+  onMove,
+  onAct,
+  onTask,
+  onContext,
+  iconOnly = false,
+}: MoreMenuProps): ReactElement {
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
       <Tooltip label={keyed('Move to and more', 'move')}>
         <span className="inline-flex">
-          <MenuTrigger render={<Button variant="secondary" />}>
+          <MenuTrigger
+            render={
+              iconOnly ? (
+                <Button variant="secondary" shape="icon" aria-label="More" />
+              ) : (
+                <Button variant="secondary" />
+              )
+            }
+          >
             <Ellipsis />
-            More
+            {iconOnly ? null : 'More'}
           </MenuTrigger>
         </span>
       </Tooltip>
@@ -59,6 +82,8 @@ export function MoreMenu({ row, open, onOpenChange, onMove, onAct }: MoreMenuPro
           ))}
         </MenuGroup>
         <MenuSeparator />
+        {onTask !== undefined && <MenuItem onClick={onTask}>Task</MenuItem>}
+        {onContext !== undefined && <MenuItem onClick={onContext}>Context</MenuItem>}
         <MenuItem onClick={() => onAct({ type: 'unread' })}>Mark unread</MenuItem>
         <MenuItem onClick={() => onAct({ type: row.starred ? 'unstar' : 'star' })}>
           {row.starred ? 'Unstar' : 'Star'}
