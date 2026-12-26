@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: 'The conversation list names a mail with no subject "(no subject)", names its folder in the load error ("Could not load “Inbox”."), and cuts a row''s snippet at the quoted text, so no `>` marks show.'
+time: 2026-12-26T12:50:00.000000+01:00

@@ -125,6 +125,18 @@ describe('the line of a row', () => {
   })
 })
 
+describe('the row text and the error', () => {
+  test('a mail with no subject says so, as the open mail does', () => {
+    const node = mount(base([row('a', { subject: '  ' })]))
+    expect(textOf(node)).toContain('(no subject)')
+  })
+
+  test('a failed list names its folder, as its tab does', () => {
+    const node = mount(base([], { label: 'Waiting', phase: { tag: 'error' } }))
+    expect(textOf(node)).toContain('Could not load “Waiting”')
+  })
+})
+
 describe('the inbox groups', () => {
   test('To do, then New, each with its count', () => {
     const node = mount(

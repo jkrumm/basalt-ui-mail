@@ -227,6 +227,7 @@ function Screen(props: MailPageProps): ReactElement {
         // The list asks for more once per row count, so each tab has its own.
         key={`${tab}:${query ?? ''}`}
         rows={rows}
+        label={label}
         groups={tab === 'inbox' ? 'inbox' : 'none'}
         activeId={writing === null ? openId : null}
         onOpen={(id) => open(id)}

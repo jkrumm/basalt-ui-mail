@@ -14,6 +14,8 @@ import type { ConversationRow } from '../core/types.js'
 import { named as text } from './text.js'
 
 export type ConversationListProps = {
+  /** The folder the list shows: named for assistive tech and in its load error. Default `Conversations`. */
+  label?: string | undefined
   rows: readonly ConversationRow[]
   /** `inbox` files each row under To do or New; `none` under the period headers. Default `none`. */
   groups?: 'inbox' | 'none' | undefined
@@ -50,7 +52,7 @@ function toItem(row: ConversationRow): MailItem {
   return {
     id: row.id,
     from: { name: text(row.from.name) ?? row.from.address },
-    subject: row.subject,
+    subject: text(row.subject) ?? '(no subject)',
     snippet: lineOf(row),
     at: new Date(row.at),
     strong: row.state === 'new' || (row.state === null && row.unread),
@@ -94,6 +96,7 @@ const SnoozeIcon = iconAction(
 )
 
 export function ConversationList({
+  label = 'Conversations',
   rows,
   groups = 'none',
   activeId = null,
@@ -120,7 +123,7 @@ export function ConversationList({
 
   return (
     <MailList
-      label="Conversations"
+      label={label}
       items={ordered.map(toItem)}
       now={now}
       active={activeId}
