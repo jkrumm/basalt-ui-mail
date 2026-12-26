@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactElement, ReactNode, RefObject } from 'react'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { Mail, SquarePen } from 'lucide-react'
+import { Mail, PanelRight, SquarePen } from 'lucide-react'
 import { externalField, notify, useNow } from 'basalt-ui'
 import { createQueryClient, shotState, shouldRetryQuery } from 'basalt-ui/data'
 import { EmptyState, Heading, Page, PageBar, QueryState, SplitPage } from 'basalt-ui/page'
@@ -646,7 +646,10 @@ function OpenMail({
             />
             <span className="inline-flex @wide:hidden">
               <Sheet>
-                <SheetTrigger render={<Button variant="secondary" />}>Context</SheetTrigger>
+                <SheetTrigger render={<Button variant="secondary" />}>
+                  <PanelRight />
+                  Context
+                </SheetTrigger>
                 <SheetContent title="Context">{context}</SheetContent>
               </Sheet>
             </span>

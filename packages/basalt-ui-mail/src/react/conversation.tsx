@@ -7,6 +7,7 @@
  */
 import { useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
+import { Check, Clock, ListTodo } from 'lucide-react'
 import { MailThread } from 'basalt-ui/cards'
 import type { MailMessage } from 'basalt-ui/cards'
 import type { CalendarDate, Format } from 'basalt-ui/core/format'
@@ -293,6 +294,7 @@ export function ConversationView({
             'Done',
             'done',
             <Button variant="secondary" onClick={onDone}>
+              <Check />
               Done
             </Button>,
           )}
@@ -307,6 +309,7 @@ export function ConversationView({
               aria-expanded={snoozing}
               onClick={() => setSnoozing(true)}
             >
+              <Clock />
               Snooze
             </Button>,
           )}
@@ -315,6 +318,7 @@ export function ConversationView({
             'Task',
             'task',
             <Button variant="secondary" onClick={onTask}>
+              <ListTodo />
               Task
             </Button>,
           )}
