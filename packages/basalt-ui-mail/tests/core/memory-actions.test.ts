@@ -108,6 +108,14 @@ describe('deliver', () => {
     expect(await source.senders.list({ undecided: true })).toHaveLength(1)
   })
 
+  test("a row shows the mail's own words, not the quoted history under them", async () => {
+    const source = createMemorySource({ data: EMPTY })
+    const text = 'Yes, Friday works.\n\n> On Monday, Kim wrote:\n> Can we meet?'
+    source.deliver(mail('1', { text, quoted: [[text.indexOf('>'), text.length]] }), TRIAGE)
+
+    expect((await source.conversation('thread')).row.snippet).toBe('Yes, Friday works.')
+  })
+
   for (const state of ['snoozed', 'waiting', 'done'] as const) {
     test(`inbound on a ${state} conversation becomes todo`, async () => {
       const source = createMemorySource({ data: EMPTY })

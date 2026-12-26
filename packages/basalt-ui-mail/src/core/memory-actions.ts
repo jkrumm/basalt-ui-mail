@@ -3,6 +3,7 @@
 
 import { DEFAULT_CONTACTS, MAX_ATTACHMENT_BYTES, MAX_LIMIT, MailError } from './source.js'
 import type { MailChange, MailSource } from './source.js'
+import { snippetOf } from './snippet.js'
 import type {
   Action,
   Address,
@@ -141,7 +142,7 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
     row.hasAttachments ||= message.attachments.length > 0
     if (Date.parse(message.at) >= Date.parse(row.at)) {
       row.at = message.at
-      row.snippet = message.text.slice(0, SNIPPET)
+      row.snippet = snippetOf(message, SNIPPET)
     }
     row.unread = !message.outgoing
   }

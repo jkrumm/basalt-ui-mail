@@ -19,6 +19,7 @@ import {
   plain,
   replyTo,
 } from './bodies.js'
+import { snippetOf } from '../core/snippet.js'
 import type { Body } from './bodies.js'
 import {
   ACCOUNTS,
@@ -142,7 +143,7 @@ function build(spec: Spec, id: string, now: number): Conversation {
     id,
     accountId,
     subject: spec.subject,
-    snippet: (last?.text ?? '').replace(/\s+/g, ' ').slice(0, 140),
+    snippet: last === undefined ? '' : snippetOf(last, 140),
     from: them,
     count: messages.length,
     unread: spec.unread ?? false,
