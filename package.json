@@ -3,13 +3,15 @@
   "private": true,
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "infra"
   ],
   "type": "module",
   "scripts": {
-    "fmt": "bun fmt --no-script --ignore-path=.gitignore packages apps scripts *.json *.md",
-    "fmt:check": "bun fmt --no-script --check --ignore-path=.gitignore packages apps scripts *.json *.md",
+    "fmt": "bun fmt --no-script --ignore-path=.gitignore packages apps infra scripts *.json *.md",
+    "fmt:check": "bun fmt --no-script --check --ignore-path=.gitignore packages apps infra scripts *.json *.md",
     "format": "bun run fmt",
+    "alchemy": "infra/node_modules/.bin/alchemy",
     "lint": "basalt-ui lint",
     "lint:basalt": "bun lint --no-script --report-unused-disable-directives-severity=error . && basalt-ui lint --no-oxlint && basalt-ui doctor && basalt-ui sync --check",
     "typecheck": "bun --filter '*' typecheck",

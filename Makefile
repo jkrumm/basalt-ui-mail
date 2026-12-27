@@ -1,4 +1,4 @@
-.PHONY: help install check check-fast check-unwrapped light build release release-dry
+.PHONY: help install check check-fast check-unwrapped light build release release-dry deploy verify version
 .DEFAULT_GOAL := help
 
 help: ## Show targets
@@ -28,6 +28,18 @@ light: ## Lint, typecheck and tests
 	bun run lint:basalt
 	bun run typecheck
 	bun run test
+
+# The demo: CI deploys it to a Cloudflare Worker on a push to master that touches it (.github/workflows/deploy-web.yml).
+SITE := https://mail.basalt-ui.com
+
+deploy: ## Nothing to run by hand: CI deploys the demo on a push to master
+	@echo 'deployed by CI on push'
+
+version: ## Print the commit the live demo was built from
+	@curl -fsS --max-time 20 $(SITE)/commit.txt
+
+verify: ## Check the live demo: / and a deep link serve the app, and its commit is current
+	@bash scripts/verify-web.sh "$(SITE)"
 
 # PKG has no default: a release names its package (AGENTS.md).
 # The tool is basalt-release of basalt-config; it installs nothing itself and runs the changie in node_modules.

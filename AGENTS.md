@@ -43,6 +43,10 @@ change to a part: `cd apps/demo && bun run build && rm -rf shots-r && ./node_mod
 '/?tab=waiting' '/?tab=done' --dist dist --out shots-r && ./node_modules/.bin/basalt-ui shot detect --out shots-r`, and
 look at the frames. A menu, popover or sheet opens in a portal, which the tests cannot show: check it here.
 
+The demo is https://mail.basalt-ui.com: static assets on the Worker `mail-web` (`infra/alchemy.run.ts`, no Worker code,
+no API). `deploy-web.yml` deploys it on a push to master that touches it, and `make verify` proves it is live. The
+hostname is attached once, not by the stack. Roll back: revert the commit and push.
+
 ## Release
 
 A merge is not a release: `make release-dry PKG=basalt-ui-mail` previews, `make release PKG=basalt-ui-mail` releases
