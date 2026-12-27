@@ -49,6 +49,7 @@ import { CHIPS, chipsIn, useSearchBox, withChips } from './search.js'
 import { MoreMenu } from './more.js'
 import type { MoreAct, Verdict } from './more.js'
 import { ListsBar } from './reading.js'
+import { Screener } from './screener.js'
 import { SnoozeMenu } from './snooze.js'
 import { named } from './text.js'
 import { lists, useFeed, useWatch, useWrites } from './use-mail.js'
@@ -211,6 +212,12 @@ function Screen(props: MailPageProps): ReactElement {
     setWriting(null)
     setResumed(draft)
     go({ ...location, conversation })
+  }
+
+  /** The mail after the open one opens: what Out of sight leaves the owner with. */
+  const openNext = (): void => {
+    const at = rows.findIndex((entry) => entry.id === openId)
+    open(at === -1 ? undefined : rows[at + 1]?.id)
   }
 
   // An Undo comes seconds later, when the owner may be elsewhere: it asks where they are then.
@@ -420,6 +427,7 @@ function Screen(props: MailPageProps): ReactElement {
             onSnooze={snooze}
             onMove={move}
             onAct={apply}
+            onNext={openNext}
             phone={phone}
             page={root}
             reading={reading}
@@ -614,6 +622,8 @@ type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'no
   onSnooze: (row: ConversationRow, until: string) => void
   onMove: (row: ConversationRow, verdict: Verdict, label: string) => void
   onAct: (row: ConversationRow, act: MoreAct) => void
+  /** Opens the next mail in the list: what Out of sight does once the question is answered. */
+  onNext: () => void
   /** Writing and the context open as sheets, and the context's button moves into More. */
   phone: boolean
   /** The page's root: its keys rest outside it. */
@@ -682,6 +692,7 @@ function OpenMail({
   onSnooze,
   onMove,
   onAct,
+  onNext,
   phone,
   page,
 }: Omit<ReaderProps, 'id'> & { conversation: Conversation }): ReactElement {
@@ -690,6 +701,17 @@ function OpenMail({
   const reading = row.lane === 'reading'
   const accounts = useQuery(accountsQuery(source)).data
   const sender = useQuery(senderQuery(source, row.from.address)).data ?? null
+  // A new sender with no route is asked where its mail goes, on each of its mails until one choice is made.
+  const question =
+    sender !== null && sender.isNew && sender.undecided ? (
+      <Screener
+        name={named(row.from.name) ?? row.from.address}
+        onRoute={(route) => {
+          void writes.route(sender.address, route, sender.route)
+          if (route === 'hidden') onNext()
+        }}
+      />
+    ) : null
   const replyBox = useRef<HTMLDivElement>(null)
   const [answer, setAnswer] = useState<Answer>(() => ({ mode: 'reply', asked: false, round: 0 }))
 
@@ -733,8 +755,13 @@ function OpenMail({
   const context = (
     <ContextColumn
       conversation={conversation}
+      asked={question !== null}
       sender={sender}
-      onRoute={sender === null ? undefined : (route) => void writes.route(sender.address, route)}
+      onRoute={
+        sender === null || question !== null
+          ? undefined
+          : (route) => void writes.route(sender.address, route, sender.route)
+      }
     />
   )
 
@@ -753,6 +780,7 @@ function OpenMail({
 
   const mail = (
     <>
+      {question}
       <ConversationView
         conversation={conversation}
         headingLevel={2}

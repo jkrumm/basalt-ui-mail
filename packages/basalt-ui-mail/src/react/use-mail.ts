@@ -14,6 +14,8 @@ import type { Action, ConversationRow, Link, Sender } from '../core/types.js'
 import { MAIL, listQuery } from '../queries/index.js'
 import type { Listing } from '../queries/index.js'
 import { newKey } from './key.js'
+import { ROUTE } from './screener.js'
+import type { Route } from './screener.js'
 import type { Verdict } from './more.js'
 
 export type MailTab = 'inbox' | 'waiting' | 'snoozed' | 'reading' | 'done'
@@ -131,7 +133,8 @@ export type MailWrites = {
   undoLast: () => boolean
   read: (id: string) => void
   task: ((row: ConversationRow) => Promise<void>) | undefined
-  route: (address: string, route: NonNullable<Sender['route']>) => Promise<void>
+  /** Sets where a sender's mail goes, and offers Undo back to `previous`. */
+  route: (address: string, route: Route, previous: Sender['route']) => Promise<void>
   showImages: (address: string) => Promise<void>
 }
 
@@ -245,7 +248,35 @@ export function useWrites(
         }
       }),
 
-    route: (address, route) => setSender(address, { route }, 'Sender not changed'),
+    route: async (address, route, previous) => {
+      const key = `mail-route-${address}`
+      const refresh = (): Promise<void> =>
+        client.invalidateQueries({
+          predicate: ({ queryKey }) => queryKey[1] === 'sender' || queryKey[1] === 'conversation',
+        })
+      try {
+        await source.senders.set(address, { route })
+      } catch {
+        notify('error', { message: 'Sender not changed' })
+        return
+      }
+      await refresh()
+      notify('success', {
+        message: `Goes to ${ROUTE[route]}`,
+        key,
+        undo: {
+          revert: async () => {
+            notify.dismiss(key)
+            try {
+              await source.senders.set(address, { route: previous })
+              await refresh()
+            } catch {
+              notify('error', { message: 'Could not undo' })
+            }
+          },
+        },
+      })
+    },
     showImages: (address) => setSender(address, { images: true }, 'Images not shown'),
   }
 }

@@ -9,9 +9,13 @@ import { Button } from 'basalt-ui/ui/button'
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from 'basalt-ui/ui/menu'
 import type { Conversation, Sender } from '../core/types.js'
 import { named } from './text.js'
+import { ROUTE } from './screener.js'
+import type { Route } from './screener.js'
 
 export type ContextColumnProps = {
   conversation: Conversation
+  /** The question about this sender's route is up above the mail: the route line says so, not repeats it. */
+  asked?: boolean | undefined
   /** The sender's route, as the owner set it; null where the sender has none. */
   sender: Sender | null
   /** Makes a task of the conversation. Omit it, or link a task, and the action is absent. */
@@ -20,17 +24,15 @@ export type ContextColumnProps = {
   onRoute?: ((route: Route) => void) | undefined
 }
 
-type Route = NonNullable<Sender['route']>
-
-const ROUTE: Record<Route, string> = {
-  todo: 'To do',
-  reading: 'Reading',
-  records: 'Records',
-  hidden: 'Out of sight',
+/** The route line of the sender: where its mail goes, else that the question above is asked or still open. */
+function routeLine(route: Route | null, asked: boolean): string {
+  if (route !== null) return `Goes to ${ROUTE[route]}`
+  return asked ? 'Asked above' : 'Where their mail goes is not decided'
 }
 
 export function ContextColumn({
   conversation,
+  asked = false,
   sender,
   onTask,
   onRoute,
@@ -76,9 +78,7 @@ export function ContextColumn({
       )}
       <Section title="Sender" headingLevel={3}>
         <p className="m-0 text-sm text-foreground">{named(from.name) ?? from.address}</p>
-        <p className="m-0 text-xs text-muted-foreground">
-          {route === null ? 'Where their mail goes is not decided' : `Goes to ${ROUTE[route]}`}
-        </p>
+        <p className="m-0 text-xs text-muted-foreground">{routeLine(route, asked)}</p>
         {onRoute !== undefined && (
           <Menu>
             <MenuTrigger render={<Button variant="secondary" size="sm" className="self-start" />}>
