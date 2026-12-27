@@ -117,7 +117,7 @@ console.log(page.items.map((row) => row.subject))
 
 ## MailSource
 
-One contract between the parts and your mail. Every method rejects with a `MailError`; writes take a key, so a repeated call changes nothing.
+One contract between the parts and your mail. Every method rejects with a `MailError`; `act`, `classify` and `send` take a key, so repeating one of these calls changes nothing.
 
 | Method                    | Does                                                            |
 | ------------------------- | --------------------------------------------------------------- |
