@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactElement, ReactNode, RefObject } from 'react'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Mail, PanelRight, SquarePen } from 'lucide-react'
-import { externalField, notify, useNow } from 'basalt-ui'
+import { externalField, notify, useControl, useNow } from 'basalt-ui'
 import { createQueryClient, shotState, shouldRetryQuery } from 'basalt-ui/data'
 import {
   EmptyState,
@@ -23,6 +23,8 @@ import {
 import { Badge } from 'basalt-ui/ui/badge'
 import { Button } from 'basalt-ui/ui/button'
 import { ScrollArea } from 'basalt-ui/ui/scroll-area'
+import { ControlHome } from 'basalt-ui/controls'
+import { Segmented } from 'basalt-ui/ui/segmented'
 import { Sheet, SheetContent, SheetTrigger } from 'basalt-ui/ui/sheet'
 import { Skeleton } from 'basalt-ui/ui/skeleton'
 import { MailError } from '../core/source.js'
@@ -43,6 +45,7 @@ import type { ReplyMode } from './conversation.js'
 import { HelpSheet } from './help.js'
 import { keyOrigin, useMailKey } from './keys.js'
 import { ConversationList } from './list.js'
+import { CHIPS, chipsIn, useSearchBox, withChips } from './search.js'
 import { MoreMenu } from './more.js'
 import type { MoreAct, Verdict } from './more.js'
 import { ListsBar } from './reading.js'
@@ -94,6 +97,9 @@ const TABS: { value: MailTab; label: string; empty: string }[] = [
 ]
 
 const MINUTE_MS = 60_000
+
+/** The header of a search: it names the scope, since no tab is selected over the results. */
+const RESULTS = 'Results in all mail'
 
 const TOASTS: Record<MoreAct['type'], [done: string, failed: string]> = {
   unread: ['Marked unread', 'Not marked'],
@@ -166,6 +172,10 @@ function Screen(props: MailPageProps): ReactElement {
   const [snoozing, setSnoozing] = useState<{ row: ConversationRow; anchor: Element | null }>()
   const [snoozeOpen, setSnoozeOpen] = useState(false)
   const [help, setHelp] = useState(false)
+  // The box shows what is typed at once and commits the query to the address; a non-empty query is a search.
+  const search = useSearchBox(query ?? '', (next) => go({ ...location, query: next }))
+  const [typed] = useControl(search.field)
+  const searching = (query ?? '').trim() !== ''
 
   // A move of the host's own, such as its Back button, leaves a new mail too.
   const place = JSON.stringify([tab, openId])
@@ -320,13 +330,28 @@ function Screen(props: MailPageProps): ReactElement {
       {stuck.map((item) => (
         <StuckLine key={item.id} item={item} onOpen={() => void openDraft(item)} />
       ))}
-      {reading && <ListsBar source={source} />}
+      {reading && !searching && <ListsBar source={source} />}
+      {searching && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
+          <span className="text-sm font-medium">{RESULTS}</span>
+          <ControlHome home="view-mode">
+            <Segmented
+              multiple
+              size="sm"
+              aria-label="Narrow the results"
+              options={CHIPS.map(({ value, label }) => ({ value, label }))}
+              value={chipsIn(typed)}
+              onValueChange={(values: string[]) => search.choose(withChips(typed, values))}
+            />
+          </ControlHome>
+        </div>
+      )}
       <ConversationList
         // The list asks for more once per row count, so each tab has its own.
         key={`${tab}:${query ?? ''}`}
         rows={rows}
-        label={label}
-        groups={tab === 'inbox' ? 'inbox' : 'none'}
+        label={searching ? RESULTS : label}
+        groups={tab === 'inbox' && !searching ? 'inbox' : 'none'}
         activeId={writing === null ? openId : null}
         keys
         onOpen={(id) => open(id)}
@@ -347,9 +372,11 @@ function Screen(props: MailPageProps): ReactElement {
         now={now}
         phase={feed.phase}
         emptyText={
-          reading && picked?.every((list) => !list.followed)
-            ? 'Pick the newsletters you want to read.'
-            : empty
+          searching
+            ? 'Nothing found.'
+            : reading && picked?.every((list) => !list.followed)
+              ? 'Pick the newsletters you want to read.'
+              : empty
         }
       />
       {snoozing !== undefined && (
@@ -439,6 +466,7 @@ function Screen(props: MailPageProps): ReactElement {
               // The badge takes a number alone, so the capped count is part of the label, upstream:11823.
               labels: unread > 99 ? { reading: 'Reading 99+' } : {},
             }}
+            search={{ state: search.field, label: 'Search mail', hint: '/' }}
             actions={[
               {
                 id: 'write',
@@ -656,9 +684,10 @@ function OpenMail({
   onAct,
   phone,
   page,
-  reading,
 }: Omit<ReaderProps, 'id'> & { conversation: Conversation }): ReactElement {
   const { row, links } = conversation
+  // A newsletter is read only, whatever tab the mail was found on: a search lists every lane.
+  const reading = row.lane === 'reading'
   const accounts = useQuery(accountsQuery(source)).data
   const sender = useQuery(senderQuery(source, row.from.address)).data ?? null
   const replyBox = useRef<HTMLDivElement>(null)

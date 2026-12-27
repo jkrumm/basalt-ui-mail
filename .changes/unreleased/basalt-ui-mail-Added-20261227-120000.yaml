@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'Search all mail from the bar with "/". Results cover every tab, Unread, Attachment and Starred narrow them, and the query stays in the address.'
+time: 2026-12-27T12:00:00.000000+01:00

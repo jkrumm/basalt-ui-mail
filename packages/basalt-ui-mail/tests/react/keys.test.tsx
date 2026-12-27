@@ -265,13 +265,15 @@ describe('the keys of MailPage', () => {
     expect(dialog('Keyboard shortcuts')).toBeUndefined()
   })
 
-  test('/ and h are not taken', async () => {
+  test('/ focuses the search box, and h is not taken', async () => {
     await opened()
-    for (const key of ['/', 'h']) {
-      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-      await act(async () => void document.body.dispatchEvent(event))
-      expect(event.defaultPrevented).toBe(false)
-    }
+    const slash = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true })
+    await act(async () => void document.body.dispatchEvent(slash))
+    expect(slash.defaultPrevented).toBe(true)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Search mail')
+    const h = new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true })
+    await act(async () => void document.body.dispatchEvent(h))
+    expect(h.defaultPrevented).toBe(false)
   })
 
   test('typing "e" in the reply box does nothing', async () => {

@@ -27,6 +27,9 @@ const LISTINGS: Record<MailTab, readonly [Listing, Listing?]> = {
   done: [{ state: 'done' }],
 }
 
+/** What a search lists: every lane and state, in one list. */
+const SEARCHING: readonly [Listing] = [{}]
+
 /** Whether a tab lists a mail of this lane and state. */
 export function lists(tab: MailTab, row: Pick<ConversationRow, 'lane' | 'state'>): boolean {
   return LISTINGS[tab].some(
@@ -67,8 +70,9 @@ const MORE = 'mail-more'
 
 /** The rows of a tab. The second list shows only once the first is loaded to its end, so no row lands above another. */
 export function useFeed(source: MailSource, tab: MailTab, query: string | undefined): Feed {
-  const [one, two] = LISTINGS[tab]
-  const search = query === undefined || query === '' ? {} : { query }
+  const searching = query !== undefined && query.trim() !== ''
+  const [one, two] = searching ? SEARCHING : LISTINGS[tab]
+  const search = searching ? { query } : {}
   const first = useInfiniteQuery(listQuery(source, { ...one, ...search }))
   const second = useInfiniteQuery({
     ...listQuery(source, { ...(two ?? one), ...search }),
