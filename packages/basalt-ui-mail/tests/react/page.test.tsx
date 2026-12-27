@@ -231,7 +231,8 @@ describe('the mail page', () => {
       },
     }))
     open({ source })
-    await until(() => tabs().includes('Reading 99+'))
+    // The capped count on screen, then the full one for a screen reader.
+    await until(() => tabs().includes('Reading99+100'))
   })
 
   test('the inbox shows all of To do before New, over their pages', async () => {

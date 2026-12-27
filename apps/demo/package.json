@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.7",
-    "basalt-ui": "3.61.0",
+    "basalt-ui": "3.63.0",
     "basalt-ui-mail": "workspace:*",
     "lucide-react": "1.95.0",
     "react": "19.3.1",

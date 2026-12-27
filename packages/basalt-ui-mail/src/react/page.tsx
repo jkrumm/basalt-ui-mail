@@ -191,14 +191,6 @@ function Screen(props: MailPageProps): ReactElement {
   const phone = useSizeClass() === 'compact'
   // On a phone the open mail takes the whole page, bar included.
   const bar = !phone || openId === undefined
-  // The counts widen the tabs once the bar has scrolled to the selected one, upstream:11828.
-  const counted = counts !== undefined
-  useEffect(() => {
-    root.current
-      ?.querySelector('[role="tab"][aria-selected="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'center' })
-  }, [tab, counted, bar])
-
   useWatch(source)
   const writes = useWrites(source, createTask)
   const feed = useFeed(source, tab, query)
@@ -310,7 +302,6 @@ function Screen(props: MailPageProps): ReactElement {
     }
   }
 
-  const unread = counts?.unread.reading ?? 0
   const badge = (count = 0) => (count > 0 ? { count } : {})
   const { label, empty } = TABS.find((entry) => entry.value === tab) ?? TABS[0]!
   const settled = !feed.phase.isPending && !feed.phase.isError
@@ -328,12 +319,7 @@ function Screen(props: MailPageProps): ReactElement {
   )
 
   const list = (): ReactNode => (
-    <div
-      ref={listPane}
-      // MailList does not mark its own one-line cuts, upstream:11822.
-      data-shot-cut="a row holds one line of each"
-      className="flex min-h-0 flex-1 flex-col"
-    >
+    <div ref={listPane} className="flex min-h-0 flex-1 flex-col">
       {stuck.map((item) => (
         <StuckLine key={item.id} item={item} onOpen={() => void openDraft(item)} />
       ))}
@@ -469,10 +455,8 @@ function Screen(props: MailPageProps): ReactElement {
                 inbox: badge(counts && counts.states.todo + counts.states.new),
                 waiting: badge(counts?.states.waiting),
                 snoozed: badge(counts?.states.snoozed),
-                reading: badge(unread > 99 ? 0 : unread),
+                reading: { ...badge(counts?.unread.reading), max: 99 },
               },
-              // The badge takes a number alone, so the capped count is part of the label, upstream:11823.
-              labels: unread > 99 ? { reading: 'Reading 99+' } : {},
             }}
             search={{ state: search.field, label: 'Search mail', hint: '/' }}
             actions={[
@@ -560,9 +544,18 @@ function Pane({ children }: { children: ReactNode }): ReactElement {
 }
 
 /** A scrolling column at the width a mail reads at. */
-function Column({ label, children }: { label: string; children: ReactNode }): ReactElement {
+function Column({
+  label,
+  short,
+  children,
+}: {
+  label: string
+  /** Why the pane is rightly short: `basalt-ui shot detect` reads its box as filled. */
+  short?: string | undefined
+  children: ReactNode
+}): ReactElement {
   return (
-    <div className="grid min-h-0 min-w-0 flex-1 grid-rows-1">
+    <div data-shot-short={short} className="grid min-h-0 min-w-0 flex-1 grid-rows-1">
       <ScrollArea aria-label={label}>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-5 @regular:px-6">
           {children}
@@ -573,10 +566,20 @@ function Column({ label, children }: { label: string; children: ReactNode }): Re
 }
 
 /** The mail with its context beside it, which a narrow pane leaves out. */
-function Beside({ children, context }: { children: ReactNode; context: ReactNode }): ReactElement {
+function Beside({
+  children,
+  context,
+  short,
+}: {
+  children: ReactNode
+  context: ReactNode
+  short?: string | undefined
+}): ReactElement {
   return (
     <div className="flex min-h-0 flex-1">
-      <Column label="Mail">{children}</Column>
+      <Column label="Mail" short={short}>
+        {children}
+      </Column>
       <div className="hidden min-h-0 w-68 shrink-0 grid-rows-1 border-s border-border @wide:grid">
         <ScrollArea aria-label="Context">
           <div className="px-4 py-5">{context}</div>
@@ -833,6 +836,18 @@ function OpenMail({
       )}
     </>
   )
-  if (reading) return <Column label="Mail">{mail}</Column>
-  return <Beside context={context}>{mail}</Beside>
+  // Only the empty-region check reads it: a mail that is alone in its thread may end high on a phone.
+  const short = conversation.messages.length === 1 ? 'one mail alone' : undefined
+  if (reading) {
+    return (
+      <Column label="Mail" short={short}>
+        {mail}
+      </Column>
+    )
+  }
+  return (
+    <Beside context={context} short={short}>
+      {mail}
+    </Beside>
+  )
 }
