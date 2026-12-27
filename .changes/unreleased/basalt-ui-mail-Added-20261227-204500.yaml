@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'presetsAt, the snooze presets (Tonight, Tomorrow, Next week Monday), is exported from basalt-ui-mail/react, so a host can offer snooze without SnoozeMenu''s date picker.'
+time: 2026-12-27T20:45:00.000000+01:00
