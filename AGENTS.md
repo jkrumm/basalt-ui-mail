@@ -12,9 +12,10 @@ managed block at the end of this file is owned by `basalt-ui sync`; never hand-e
 ## Validate
 
 Run `make check` (everything) or `make check-fast` (no package build) bare, never under a `factory slot run` of your
-own: each takes its own slots. `make check` installs from the lockfile, runs `bun fmt`, the step `make light`
-(`bun lint`, `basalt-ui lint`, `doctor` and `sync --check`; `bun check`, with core and seed checked again with no DOM
-and no Node types; `bun test`) and then the build. CI's `check.yml` runs `make check` and nothing else. No step
+own: the test step takes its own slot. `make check` installs from the lockfile, runs `bun run fmt:check`,
+`bun run lint:basalt` (`bun lint`, `basalt-ui lint`, `doctor` and `sync --check`) and `bun run typecheck` (`bun check`, with
+core and seed checked again with no DOM and no Node types), all bare; then the step `make light` (`bun test`, in the test
+slot) and then the build. CI's `check.yml` runs `make check` and nothing else. No step
 starts a browser.
 `tests/readme.test.ts` type-checks the `ts` and `tsx` fences of the root README, which the release packs into the package.
 A test that opens a menu or sheet imports `tests/setup/dom.ts` first, which is why the suite runs with `--isolate`.

@@ -7,8 +7,9 @@ help: ## Show targets
 install: ## Install from the lockfile
 	bun install --frozen-lockfile
 
-# Each heavy part runs in its own host test slot when `factory` is installed (CI has none and runs the bare command), so run
-# these targets bare: a slot run around them would swallow their step names.
+# The test step holds a host test slot when `factory` is installed (CI has none and runs the bare command). Lint and
+# typecheck run bare before it: queued behind the slot, their wait cost more than their run. Run these targets bare: a slot
+# run around them would swallow their step names.
 slot = $(if $(shell command -v factory 2>/dev/null),factory slot run --name "basalt-ui-mail $(1)" --,)
 
 build: ## Build the package's dist and .d.ts. Needs make install first
@@ -18,15 +19,15 @@ check: check-fast build ## Run all local validation: check-fast, then the packag
 
 check-fast: check-unwrapped install ## Fmt, lint, typecheck and tests, without the build
 	bun run fmt:check
+	bun run lint:basalt
+	bun run typecheck
 	$(call slot,light) make --no-print-directory light
 
 check-unwrapped:
 	@if [ "$$FACTORY_SLOT_ACTIVE" = 1 ] && [ "$$FACTORY_ROLE" = lead ]; then \
 		echo "make check and check-fast take their own test slots: run them bare, not under \`factory slot run\`" >&2; exit 2; fi
 
-light: ## Lint, typecheck and tests
-	bun run lint:basalt
-	bun run typecheck
+light: ## Tests, in the test slot
 	bun run test
 
 # The demo: CI deploys it to a Cloudflare Worker on a push to master that touches it (.github/workflows/deploy-web.yml).
