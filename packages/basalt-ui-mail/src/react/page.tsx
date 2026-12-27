@@ -70,7 +70,10 @@ export type MailPageProps = {
   /** Controls the page. Without it the page keeps its own place, from the inbox on. */
   location?: MailLocation | undefined
   onLocationChange?: ((location: MailLocation) => void) | undefined
-  /** Asks the owner to unlock; true sends again. Without it a locked send keeps the draft. */
+  /**
+   * Asks the owner to unlock; true sends again, or reads a locked draft again. Without it a locked send keeps the draft
+   * and a locked read offers Retry.
+   */
   unlock?: (() => Promise<boolean>) | undefined
   /** Makes a task of a conversation, which is then linked to it. Without it there is no Task. */
   createTask?: ((row: ConversationRow) => Promise<MailTask>) | undefined
@@ -287,7 +290,9 @@ function Screen(props: MailPageProps): ReactElement {
     if (row !== undefined) run(row)
   }
 
-  const openDraft = async ({ draftId }: OutboxItem): Promise<void> => {
+  /** The newest `openDraft`, for an unlock answered after the page moved. */
+  const reopen = useRef<(item: Pick<OutboxItem, 'draftId'>) => Promise<void>>(async () => {})
+  const openDraft = async ({ draftId }: Pick<OutboxItem, 'draftId'>): Promise<void> => {
     try {
       const draft = await source.draft.get(draftId)
       if (draft.conversationId === null) setWriting({ draftId })
@@ -296,10 +301,26 @@ function Screen(props: MailPageProps): ReactElement {
         setResumed(draft)
         go({ ...location, tab: 'inbox', conversation: draft.conversationId })
       } else open(draft.conversationId, draft)
-    } catch {
-      notify('error', { message: 'The draft could not be read' })
+    } catch (error) {
+      if (!(error instanceof MailError) || error.code !== 'session-required') {
+        notify('error', { message: 'The draft could not be read' })
+        return
+      }
+      const locked = { message: 'The draft is locked' }
+      if (unlock === undefined) notify('error', locked)
+      else {
+        const run = (): void => {
+          void unlock().then(
+            // The page may have moved while the owner was asked: open from where it is now.
+            (unlocked) => (unlocked ? reopen.current({ draftId }) : undefined),
+            () => notify('error', { message: 'Unlock failed' }),
+          )
+        }
+        notify('error', { ...locked, action: { label: 'Unlock', run } })
+      }
     }
   }
+  reopen.current = openDraft
 
   const badge = (count = 0) => (count > 0 ? { count } : {})
   const { label, empty } = TABS.find((entry) => entry.value === tab) ?? TABS[0]!

@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: A locked draft now says so and offers Unlock, then reads the draft again. Before, the reply box showed a generic failure with only Retry. Opening a failed send’s draft while locked offers Unlock too. Without the host’s unlock function, the box offers Retry.
+time: 2026-12-27T18:12:00.000000+01:00

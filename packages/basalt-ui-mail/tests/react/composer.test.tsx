@@ -270,6 +270,42 @@ describe('the composer', () => {
     expect(await statuses(source)).toEqual([])
   })
 
+  test('a locked draft says so, unlocks once and is read again', async () => {
+    let locked = true
+    let asked = 0
+    const { source, conversation } = await setup((memory) => ({
+      draft: {
+        ...memory.draft,
+        get: async (id) => {
+          if (locked) throw new MailError('session-required', 'unlock to read')
+          return memory.draft.get(id)
+        },
+      },
+    }))
+    const held = await source.draft.save({
+      mode: 'reply',
+      accountId: conversation.row.accountId,
+      conversationId: conversation.row.id,
+      to: [{ address: 'a@example.com' }],
+      cc: [],
+      bcc: [],
+      subject: 'Re',
+      text: 'Kept words',
+      html: null,
+      attachments: [],
+    })
+    const unlock = async (): Promise<boolean> => {
+      asked += 1
+      locked = false
+      return true
+    }
+    open({ source, mode: 'reply', conversation: { ...conversation, draftId: held.id }, unlock })
+    await until(() => document.body.textContent?.includes('The draft is locked'))
+    await press('Unlock')
+    expect((await editor()).getText()).toBe('Kept words')
+    expect(asked).toBe(1)
+  })
+
   test('a lost answer is looked up, not sent again', async () => {
     const { source, conversation, sends } = await setup((memory) => ({
       send: async (id, version, key) => {

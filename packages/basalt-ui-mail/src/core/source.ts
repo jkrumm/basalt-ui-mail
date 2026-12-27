@@ -21,7 +21,7 @@ import type {
 /**
  * - `invalid`: the call itself is wrong (a limit of 0, a cursor the source did not give out).
  * - `conflict`: the thing moved on (an older draft version, an undo that came too late).
- * - `session-required`: the owner must unlock first; sending needs a passkey session.
+ * - `session-required`: the owner must unlock first; sending, and a source's draft reads, may need a passkey session.
  * - `unsupported`: this source cannot do it at all.
  * - `unavailable`: the source, or what it reads from, did not answer.
  */

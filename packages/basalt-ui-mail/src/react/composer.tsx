@@ -8,7 +8,7 @@
  */
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactElement } from 'react'
-import { Paperclip, PenLine, Send, Trash2, X } from 'lucide-react'
+import { LockOpen, Paperclip, PenLine, Send, Trash2, X } from 'lucide-react'
 import { notify } from 'basalt-ui'
 import { useFormat } from 'basalt-ui/core/format'
 import { Badge } from 'basalt-ui/ui/badge'
@@ -50,7 +50,10 @@ export type ComposerProps = {
   draftId?: string | undefined
   /** Takes focus once it is drawn: the recipients where they show, else the text. */
   autoFocus?: boolean | undefined
-  /** Asks the owner to unlock; true sends again. Without it a locked send keeps the draft. */
+  /**
+   * Asks the owner to unlock; true sends again, or reads a locked draft again. Without it a locked send keeps the draft
+   * and a locked read offers Retry.
+   */
   unlock?: (() => Promise<boolean>) | undefined
   /** The mail has left, or the draft was discarded. */
   onClose: () => void
@@ -63,6 +66,8 @@ export function Composer(props: ComposerProps): ReactElement {
 }
 
 type Loaded = { draft: Draft; accounts: MailAccount[]; pending: OutboxItem | undefined }
+
+const codeOf = (error: unknown): string => (error instanceof MailError ? error.code : 'unavailable')
 
 /** Whether a held draft is the one this mode continues: the box under a mail continues any of them. */
 function continues(mode: DraftMode, held: DraftMode): boolean {
@@ -112,7 +117,7 @@ async function load(
 
 function ComposerFor(props: ComposerProps): ReactElement {
   const { source, mode, conversation, draftId } = props
-  const [loaded, setLoaded] = useState<Loaded | 'failed' | null>(null)
+  const [loaded, setLoaded] = useState<Loaded | 'failed' | 'locked' | null>(null)
   const [round, setRound] = useState(0)
   // The conversation as first handed in is the one answered: a later read of it must not restart the draft.
   const [opened] = useState(conversation)
@@ -120,11 +125,11 @@ function ComposerFor(props: ComposerProps): ReactElement {
   useEffect(() => {
     let current = true
     const read = async (): Promise<void> => {
-      let next: Loaded | 'failed'
+      let next: Loaded | 'failed' | 'locked'
       try {
         next = await load(source, mode, opened, draftId)
-      } catch {
-        next = 'failed'
+      } catch (error) {
+        next = codeOf(error) === 'session-required' ? 'locked' : 'failed'
       }
       if (current) setLoaded(next)
     }
@@ -135,26 +140,60 @@ function ComposerFor(props: ComposerProps): ReactElement {
   }, [source, mode, opened, draftId, round])
 
   if (loaded === null) return <div data-slot="composer" aria-busy="true" />
-  if (loaded === 'failed') {
+  if (loaded === 'failed' || loaded === 'locked') {
+    const again = (): void => {
+      setLoaded(null)
+      setRound((n) => n + 1)
+    }
     return (
       <div data-slot="composer" role="status" className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground">The draft could not be read</span>
-        <Button
-          size="sm"
-          onClick={() => {
-            setLoaded(null)
-            setRound((n) => n + 1)
-          }}
-        >
-          Retry
-        </Button>
+        <span className="text-muted-foreground">
+          {loaded === 'locked' ? 'The draft is locked' : 'The draft could not be read'}
+        </span>
+        {loaded === 'locked' && props.unlock !== undefined ? (
+          <UnlockButton unlock={props.unlock} onUnlocked={again} />
+        ) : (
+          <Button size="sm" onClick={again}>
+            Retry
+          </Button>
+        )}
       </div>
     )
   }
   return <ComposerForm {...props} conversation={opened} loaded={loaded} />
 }
 
-const codeOf = (error: unknown): string => (error instanceof MailError ? error.code : 'unavailable')
+function UnlockButton({
+  unlock,
+  onUnlocked,
+}: {
+  unlock: () => Promise<boolean>
+  onUnlocked: () => void
+}): ReactElement {
+  const [busy, setBusy] = useState(false)
+  // A second press before the button has drawn as busy must not ask twice.
+  const asking = useRef(false)
+  const ask = async (): Promise<void> => {
+    if (asking.current) return
+    asking.current = true
+    setBusy(true)
+    try {
+      if (await unlock()) onUnlocked()
+    } catch {
+      // The draft stays locked and the button can be pressed again.
+      notify('error', { message: 'Unlock failed' })
+    } finally {
+      asking.current = false
+      setBusy(false)
+    }
+  }
+  return (
+    <Button size="sm" loading={busy} onClick={() => void ask()}>
+      <LockOpen />
+      Unlock
+    </Button>
+  )
+}
 
 const sizeOf = (files: readonly { size: number }[]): number =>
   files.reduce((sum, file) => sum + file.size, 0)

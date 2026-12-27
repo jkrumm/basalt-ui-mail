@@ -121,14 +121,18 @@ const press = async (label: string): Promise<void> => {
 }
 
 // The toast is basalt-ui's own and needs a DOM at import time, so what it was given is taken where its host receives it.
-let toasts: { message: string; undo?: (() => void | Promise<void>) | undefined }[] = []
+let toasts: {
+  message: string
+  undo?: (() => void | Promise<void>) | undefined
+  action?: { label: string; run: () => void } | undefined
+}[] = []
 let unhooks: (() => void)[] = []
 
 beforeEach(() => {
   toasts = []
   unhooks = (['success', 'error'] as const).map((kind) =>
-    notify.onShow(kind, ({ message, undo }) => {
-      toasts.push({ message: String(message), undo: undo?.revert })
+    notify.onShow(kind, ({ message, undo, action }) => {
+      toasts.push({ message: String(message), undo: undo?.revert, action })
     }),
   )
 })
@@ -544,6 +548,51 @@ describe('the mail page', () => {
     await until(() => document.querySelector(`${MAIL} .ProseMirror, ${MAIL} [role="alert"]`))
     await pause(50)
     expect(textOf(document.body)).not.toContain('could not be read')
+  })
+
+  test('a locked draft opened from the outbox line offers unlock and then opens', async () => {
+    const memory = createMemorySource({ data: seedMail({ now: new Date() }) })
+    const row = at((await memory.list({ state: 'todo' })).items, 0)
+    const draft = await memory.draft.save({
+      accountId: row.accountId,
+      conversationId: row.id,
+      mode: 'reply',
+      to: [row.from],
+      cc: [],
+      bcc: [],
+      subject: row.subject,
+      html: '<p>Yes, gladly</p>',
+      text: 'Yes, gladly',
+      attachments: [],
+    })
+    const item = { id: 'o1', draftId: draft.id, subject: draft.subject } as OutboxItem
+    let locked = true
+    let asked = 0
+    open({
+      source: {
+        ...memory,
+        outbox: async () => [{ ...item, status: 'failed' }],
+        draft: {
+          ...memory.draft,
+          get: async (id) => {
+            if (locked) throw new MailError('session-required', 'unlock to read')
+            return memory.draft.get(id)
+          },
+        },
+      },
+      unlock: async () => {
+        asked += 1
+        locked = false
+        return true
+      },
+    })
+    await press('Open draft')
+    const toast = await until(() => toasts.find((entry) => entry.message === 'The draft is locked'))
+    expect(toast.action?.label).toBe('Unlock')
+    await act(async () => toast.action?.run())
+    await opened(row)
+    await until(() => document.querySelector('.ProseMirror')?.textContent === 'Yes, gladly')
+    expect(asked).toBe(1)
   })
 
   test('a mail that is gone says so', async () => {
