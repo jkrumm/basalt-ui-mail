@@ -1,3 +1,3 @@
-# The whole mail client
+# Locked drafts and search on Enter
 
-`MailPage` from `basalt-ui-mail/react` is a mail client on one page: mount it over any `MailSource` to read, sort, search, snooze and write mail by keyboard or by touch. Its parts are exported too, and HTML mail shows in a sealed frame. Try it at <https://mail.basalt-ui.com>.
+A draft refused while locked now says so and offers Unlock, then reads the draft again, replacing the generic failure. The search box searches on Enter and on losing focus. Requires basalt-ui 3.66.0 or later.
