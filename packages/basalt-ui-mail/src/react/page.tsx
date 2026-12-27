@@ -319,7 +319,14 @@ function Screen(props: MailPageProps): ReactElement {
   )
 
   const list = (): ReactNode => (
-    <div ref={listPane} className="flex min-h-0 flex-1 flex-col">
+    <div
+      ref={listPane}
+      // Only the empty-region check reads it: a search that has found everything may end high.
+      data-shot-short={
+        searching && settled && !feed.hasMore ? 'every result of the search' : undefined
+      }
+      className="flex min-h-0 flex-1 flex-col"
+    >
       {stuck.map((item) => (
         <StuckLine key={item.id} item={item} onOpen={() => void openDraft(item)} />
       ))}
