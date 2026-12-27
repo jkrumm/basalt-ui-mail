@@ -4,7 +4,8 @@
  * sanitised and cleans nothing itself; the seal is what holds when the source did not. The measured behaviour is
  * `docs/spikes/html.md`.
  *
- * The frame grows to its content. A key or pointer event over the body happens in the frame's own document, so a
+ * The frame grows to its content and never pans: on a narrow frame a table with a pixel width takes the frame's,
+ * and a mail still wider than the frame is shrunk to fit it. A key or pointer event over the body happens in the frame's own document, so a
  * copy is dispatched on the frame element, where the app's hotkeys and gestures see it.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -79,7 +80,9 @@ function srcdocOf(html: string, theme: Theme, csp: string): string {
     `<style>:root{color-scheme:${theme.scheme}}html{overflow-y:auto;height:auto!important}`,
     'body{margin:0!important;display:flow-root;overflow-x:auto;height:auto!important;min-height:0!important;',
     `background:${theme.canvas};color:${theme.ink};font:14px/1.5 system-ui,sans-serif}`,
-    'img{max-width:100%;height:auto}</style><body>',
+    'img{max-width:100%;height:auto}',
+    // A newsletter's 600 px table reads better reflowed than shrunk; a percentage width stays the mail's own.
+    '@media (max-width:480px){table[width]:not([width$="%"]){width:100%!important}}</style><body>',
     html,
   ].join('')
 }
@@ -133,6 +136,13 @@ function guardLink(event: Event): void {
   link.setAttribute('rel', 'noopener noreferrer')
 }
 
+/** Shrinks a body wider than its frame until all of it shows: a sealed frame gives no other sign that it pans. */
+function fit(body: HTMLElement): void {
+  body.style.removeProperty('zoom')
+  const { clientWidth, scrollWidth } = body
+  if (scrollWidth > clientWidth) body.style.setProperty('zoom', String(clientWidth / scrollWidth))
+}
+
 /** Listens inside the frame's document. Returns how to stop watching its size. */
 function wire(
   frame: HTMLIFrameElement,
@@ -145,6 +155,7 @@ function wire(
     const wrapper = frame.parentElement
     if (wrapper) wrapper.style.minHeight = `${wrapper.offsetHeight}px`
     frame.style.height = '0px'
+    fit(doc.body)
     const height = Math.ceil(doc.body.getBoundingClientRect().height)
     frame.style.height = `${height + 2 * PADDING}px`
     wrapper?.style.removeProperty('min-height')

@@ -32,7 +32,9 @@ measured**, older Safari versions included.
 - `srcdoc` carries the CSP, `<meta name="referrer" content="no-referrer">` and `<base target="_blank">`.
 - Height is the `body` box, followed by a `ResizeObserver` and a capturing `load` listener. `documentElement` height
   never shrinks below the frame.
-- `body{overflow-x:auto}` keeps a wide table scrollable without cutting off the bottom.
+- A wide mail must not pan: nothing in the frame says that it does. Up to 480 px the frame's style gives a table with a
+  pixel width the frame's, and the parent sets `zoom` on a `body` still wider than the frame before it reads the height.
+  `body{overflow-x:auto}` stays, so the overflow is measurable.
 - The frame's `load` waits for every image, so the first size arrives late when a remote image is slow.
 - The frame cannot read the app's CSS variables. The parent reads the tokens and rebuilds `srcdoc` on a theme change.
 - Dark rule: a mail that sets any color stays on a white sheet; one that sets none takes the theme's canvas and ink. A

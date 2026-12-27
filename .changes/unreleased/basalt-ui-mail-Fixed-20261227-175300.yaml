@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: A wide HTML mail now fits on a phone instead of being cut at the right edge. Fixed pixel-width tables take a narrow screen's width, so text keeps its size. A mail still too wide is shrunk to fit.
+time: 2026-12-27T17:53:00.000000+01:00

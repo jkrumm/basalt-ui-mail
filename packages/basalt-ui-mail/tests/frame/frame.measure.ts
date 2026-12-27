@@ -1,10 +1,12 @@
 // Feeds HtmlFrame hostile, invented, unsanitised mail, as if the source had failed, in two real engines. Prints
-// three counts per engine and exits 1 unless all are 0 and the frame's height settles. Not part of `bun test`: it needs Playwright's browsers
+// three counts per engine and exits 1 unless all are 0, the frame's height settles and no
+// wide mail is cut. Not part of `bun test`: it needs Playwright's browsers
 // (`bunx playwright install chromium webkit`).
 import { chromium, webkit } from 'playwright'
 import type { BrowserType, Request } from 'playwright'
 
 import { FIXTURES } from '../../../../spikes/html/fixtures.ts'
+import { newsletter } from '../../src/seed/bodies.ts'
 
 const HOST = 'https://host.test/'
 
@@ -111,6 +113,47 @@ async function settles(type: BrowserType): Promise<boolean> {
   return first === second && second < 400
 }
 
+/** A phone leaves the frame 262 px: every wide mail has to show its whole width in it, at its whole height. */
+async function cut(type: BrowserType): Promise<string[]> {
+  const browser = await type.launch()
+  const problems: string[] = []
+  const wide = {
+    newsletter: newsletter().html!,
+    'fixed block': '<div style="width:900px">Hi</div>',
+    'unbroken line': `<pre>${'tide '.repeat(60)}</pre>`,
+  }
+  for (const [name, html] of Object.entries(wide)) {
+    const page = await browser.newPage()
+    await page.route('**/*', (route) =>
+      route.fulfill(
+        route.request().url() === HOST
+          ? {
+              contentType: 'text/html',
+              body: '<!doctype html><div id="mail" style="width:262px"></div><script src="/host.js"></script>',
+            }
+          : { contentType: 'text/javascript', body: hostScript },
+      ),
+    )
+    await page.goto(HOST)
+    await page.evaluate((mail) => window.show(mail), html)
+    const element = await page.waitForSelector('iframe')
+    await page.waitForTimeout(500)
+    const frame = (await element.contentFrame())!
+    const { over, hidden } = await frame.evaluate(() => {
+      const { body } = document
+      return {
+        over: body.scrollWidth - body.clientWidth,
+        hidden: body.lastElementChild!.getBoundingClientRect().bottom - window.innerHeight,
+      }
+    })
+    if (over > 1) problems.push(`${name}: ${over} px wider than the frame`)
+    if (hidden > 1) problems.push(`${name}: ${hidden} px cut off the bottom`)
+    await page.close()
+  }
+  await browser.close()
+  return problems
+}
+
 let failed = false
 for (const [name, type] of [
   ['chromium', chromium],
@@ -122,6 +165,7 @@ for (const [name, type] of [
   console.log(`outside requests: ${requests}`)
   console.log(`parent navigations: ${navigations}`)
   if (!(await settles(type))) problems.push('vh: the frame keeps growing')
+  problems.push(...(await cut(type)))
   for (const problem of problems) console.error(`  ${problem}`)
   failed ||= scripts + requests + navigations + problems.length > 0
 }
