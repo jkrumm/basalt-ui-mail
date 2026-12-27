@@ -37,6 +37,10 @@ export const conversationQuery = (source: MailSource, id: string) =>
     queryFn: () => source.conversation(id),
   })
 
+/** The newsletters the owner receives. */
+export const listsQuery = (source: MailSource) =>
+  queryOptions({ queryKey: [MAIL, 'lists'], queryFn: () => source.lists.get() })
+
 export const accountsQuery = (source: MailSource) =>
   queryOptions({ queryKey: [MAIL, 'accounts'], queryFn: () => source.accounts() })
 

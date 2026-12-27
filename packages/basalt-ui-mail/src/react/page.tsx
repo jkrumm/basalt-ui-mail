@@ -32,6 +32,7 @@ import {
   accountsQuery,
   conversationQuery,
   countsQuery,
+  listsQuery,
   senderQuery,
   stuckQuery,
 } from '../queries/index.js'
@@ -44,6 +45,7 @@ import { keyOrigin, useMailKey } from './keys.js'
 import { ConversationList } from './list.js'
 import { MoreMenu } from './more.js'
 import type { MoreAct, Verdict } from './more.js'
+import { ListsBar } from './reading.js'
 import { SnoozeMenu } from './snooze.js'
 import { named } from './text.js'
 import { lists, useFeed, useWatch, useWrites } from './use-mail.js'
@@ -83,7 +85,11 @@ const TABS: { value: MailTab; label: string; empty: string }[] = [
   { value: 'inbox', label: 'Inbox', empty: 'Nothing to do.' },
   { value: 'waiting', label: 'Waiting', empty: 'Nobody owes you an answer.' },
   { value: 'snoozed', label: 'Snoozed', empty: 'Nothing snoozed.' },
-  { value: 'reading', label: 'Reading', empty: 'No mail to read.' },
+  {
+    value: 'reading',
+    label: 'Reading',
+    empty: 'Nothing from your newsletters. Follow more under Lists.',
+  },
   { value: 'done', label: 'Done', empty: 'Nothing done yet.' },
 ]
 
@@ -187,6 +193,9 @@ function Screen(props: MailPageProps): ReactElement {
   const feed = useFeed(source, tab, query)
   const stuck = useQuery(stuckQuery(source)).data ?? []
   const rows = feed.phase.data ?? []
+  // An open newsletter is only read: no reply, Done button or context. Its row keeps Done.
+  const reading = tab === 'reading'
+  const picked = useQuery({ ...listsQuery(source), enabled: reading }).data
 
   const open = (conversation: string | undefined, draft: Draft | null = null): void => {
     setWriting(null)
@@ -274,7 +283,11 @@ function Screen(props: MailPageProps): ReactElement {
     try {
       const draft = await source.draft.get(draftId)
       if (draft.conversationId === null) setWriting({ draftId })
-      else open(draft.conversationId, draft)
+      // The Reading tab draws no reply box, so the draft opens over the inbox.
+      else if (reading) {
+        setResumed(draft)
+        go({ ...location, tab: 'inbox', conversation: draft.conversationId })
+      } else open(draft.conversationId, draft)
     } catch {
       notify('error', { message: 'The draft could not be read' })
     }
@@ -307,6 +320,7 @@ function Screen(props: MailPageProps): ReactElement {
       {stuck.map((item) => (
         <StuckLine key={item.id} item={item} onOpen={() => void openDraft(item)} />
       ))}
+      {reading && <ListsBar source={source} />}
       <ConversationList
         // The list asks for more once per row count, so each tab has its own.
         key={`${tab}:${query ?? ''}`}
@@ -318,7 +332,7 @@ function Screen(props: MailPageProps): ReactElement {
         onOpen={(id) => open(id)}
         onDone={tab === 'done' ? undefined : rowAction(done)}
         onSnooze={
-          tab === 'reading'
+          reading
             ? undefined
             : rowAction((row) => {
                 const anchor = listPane.current?.querySelector(
@@ -332,7 +346,11 @@ function Screen(props: MailPageProps): ReactElement {
         onLoadMore={feed.loadMore}
         now={now}
         phase={feed.phase}
-        emptyText={empty}
+        emptyText={
+          reading && picked?.every((list) => !list.followed)
+            ? 'Pick the newsletters you want to read.'
+            : empty
+        }
       />
       {snoozing !== undefined && (
         <SnoozeMenu
@@ -377,6 +395,7 @@ function Screen(props: MailPageProps): ReactElement {
             onAct={apply}
             phone={phone}
             page={root}
+            reading={reading}
           />
         </Pane>
       )
@@ -531,7 +550,7 @@ function Beside({ children, context }: { children: ReactNode; context: ReactNode
   )
 }
 
-function ReaderSkeleton(): ReactElement {
+function ReaderSkeleton({ reading }: { reading: boolean }): ReactElement {
   const context = (
     <div className="flex flex-col gap-2 text-sm">
       <Skeleton className="w-1/3" />
@@ -539,21 +558,21 @@ function ReaderSkeleton(): ReactElement {
       <Skeleton className="w-2/3" />
     </div>
   )
-  return (
-    <Beside context={context}>
-      <div aria-busy="true" className="flex flex-col gap-4">
-        <div className="text-lg">
-          <Skeleton className="w-2/3" />
-        </div>
-        <Skeleton className="w-1/2" />
-        <div className="flex flex-col gap-2 text-sm">
-          <Skeleton className="w-full" />
-          <Skeleton className="w-full" />
-          <Skeleton className="w-3/4" />
-        </div>
+  const mail = (
+    <div aria-busy="true" className="flex flex-col gap-4">
+      <div className="text-lg">
+        <Skeleton className="w-2/3" />
       </div>
-    </Beside>
+      <Skeleton className="w-1/2" />
+      <div className="flex flex-col gap-2 text-sm">
+        <Skeleton className="w-full" />
+        <Skeleton className="w-full" />
+        <Skeleton className="w-3/4" />
+      </div>
+    </div>
   )
+  if (reading) return <Column label="Mail">{mail}</Column>
+  return <Beside context={context}>{mail}</Beside>
 }
 
 type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'now'> & {
@@ -571,6 +590,8 @@ type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'no
   phone: boolean
   /** The page's root: its keys rest outside it. */
   page: RefObject<HTMLDivElement | null>
+  /** A newsletter: the mail alone, with no reply, Done button, Task or context. */
+  reading: boolean
 }
 
 /** One conversation: loaded, marked read once, and drawn with its context. */
@@ -601,7 +622,7 @@ function Reader({ id, ...props }: ReaderProps): ReactElement {
       </Column>
     )
   }
-  if (phase.isPending) return <ReaderSkeleton />
+  if (phase.isPending) return <ReaderSkeleton reading={props.reading} />
   if (gone || conversation === undefined) {
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -635,6 +656,7 @@ function OpenMail({
   onAct,
   phone,
   page,
+  reading,
 }: Omit<ReaderProps, 'id'> & { conversation: Conversation }): ReactElement {
   const { row, links } = conversation
   const accounts = useQuery(accountsQuery(source)).data
@@ -666,14 +688,15 @@ function OpenMail({
   const closeReply = (): void => setAnswer({ mode: 'reply', asked: false, round: answer.round + 1 })
 
   const makeTask = writes.task
-  const canTask = makeTask !== undefined && !links.some((link) => link.kind === 'task')
+  const canTask = !reading && makeTask !== undefined && !links.some((link) => link.kind === 'task')
+  const canDone = isOpen(row)
   const [snoozing, setSnoozing] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(false)
-  useMailKey('done', isOpen(row) ? () => onDone(row) : undefined, page)
-  useMailKey('reply', () => reply('reply'), page)
-  useMailKey('replyAll', () => reply('replyAll'), page)
-  useMailKey('forward', () => reply('forward'), page)
+  useMailKey('done', canDone ? () => onDone(row) : undefined, page)
+  useMailKey('reply', reading ? undefined : () => reply('reply'), page)
+  useMailKey('replyAll', reading ? undefined : () => reply('replyAll'), page)
+  useMailKey('forward', reading ? undefined : () => reply('forward'), page)
   useMailKey('task', canTask ? () => void makeTask(row) : undefined, page)
   useMailKey('snooze', row.state === null ? undefined : () => setSnoozing(true), page)
   useMailKey('move', () => setMoreOpen(true), page)
@@ -699,14 +722,14 @@ function OpenMail({
     />
   )
 
-  return (
-    <Beside context={context}>
+  const mail = (
+    <>
       <ConversationView
         conversation={conversation}
         headingLevel={2}
         me={accounts?.find((account) => account.id === row.accountId)?.address}
-        onReply={reply}
-        onDone={isOpen(row) ? () => onDone(row) : undefined}
+        onReply={reading ? undefined : reply}
+        onDone={canDone && !reading ? () => onDone(row) : undefined}
         onSnooze={row.state === null ? undefined : (until) => onSnooze(row, until)}
         onShowImages={(message) => void writes.showImages(message.from.address)}
         imageOrigin={imageOrigin}
@@ -723,10 +746,10 @@ function OpenMail({
               onMove={(verdict, label) => onMove(row, verdict, label)}
               onAct={(act) => onAct(row, act)}
               onTask={canTask ? () => void makeTask(row) : undefined}
-              onContext={phone ? () => setContextOpen(true) : undefined}
+              onContext={phone && !reading ? () => setContextOpen(true) : undefined}
               iconOnly={phone}
             />
-            {!phone && (
+            {!phone && !reading && (
               <span className="inline-flex @wide:hidden">
                 <Sheet>
                   <SheetTrigger render={<Button variant="secondary" />}>
@@ -739,7 +762,7 @@ function OpenMail({
             )}
           </>
         }
-        reply={phone ? undefined : <div ref={replyBox}>{composer}</div>}
+        reply={phone || reading ? undefined : <div ref={replyBox}>{composer}</div>}
       />
       {phone && answer.asked && (
         <FullSheet title={REPLY_TITLE[answer.mode]} onClose={closeReply}>
@@ -751,6 +774,8 @@ function OpenMail({
           {context}
         </FullSheet>
       )}
-    </Beside>
+    </>
   )
+  if (reading) return <Column label="Mail">{mail}</Column>
+  return <Beside context={context}>{mail}</Beside>
 }

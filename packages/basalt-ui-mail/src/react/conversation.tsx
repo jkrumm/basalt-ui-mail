@@ -33,7 +33,8 @@ export type ConversationViewProps = {
   conversation: Conversation
   /** The owner's address, left out of the reply-all count. Omit it and every address on the latest mail counts. */
   me?: string | null | undefined
-  onReply: (mode: ReplyMode) => void
+  /** Omit it and there is no Reply: a mail that is only read. */
+  onReply?: ((mode: ReplyMode) => void) | undefined
   /** Omit it and the action is absent: the mail is done already. */
   onDone?: (() => void) | undefined
   /** The picked moment as an ISO 8601 instant. Omit it and the action is absent: only the lane people carries a state. */
@@ -267,28 +268,34 @@ export function ConversationView({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {tip(
-          'Reply',
-          'reply',
-          <Button variant="primary" onClick={() => onReply('reply')}>
-            Reply
-          </Button>,
-        )}
-        <Menu>
-          <Tooltip label={keys ? keyed('Reply options', 'replyAll', 'forward') : 'Reply options'}>
-            <span className="inline-flex">
-              <MenuTrigger render={<Button variant="secondary" aria-label="Reply options" />}>
-                <Chevron />
-              </MenuTrigger>
-            </span>
-          </Tooltip>
-          <MenuContent>
-            {othersOn(conversation, me) > 1 && (
-              <MenuItem onClick={() => onReply('replyAll')}>Reply all</MenuItem>
+        {onReply !== undefined && (
+          <>
+            {tip(
+              'Reply',
+              'reply',
+              <Button variant="primary" onClick={() => onReply('reply')}>
+                Reply
+              </Button>,
             )}
-            <MenuItem onClick={() => onReply('forward')}>Forward</MenuItem>
-          </MenuContent>
-        </Menu>
+            <Menu>
+              <Tooltip
+                label={keys ? keyed('Reply options', 'replyAll', 'forward') : 'Reply options'}
+              >
+                <span className="inline-flex">
+                  <MenuTrigger render={<Button variant="secondary" aria-label="Reply options" />}>
+                    <Chevron />
+                  </MenuTrigger>
+                </span>
+              </Tooltip>
+              <MenuContent>
+                {othersOn(conversation, me) > 1 && (
+                  <MenuItem onClick={() => onReply('replyAll')}>Reply all</MenuItem>
+                )}
+                <MenuItem onClick={() => onReply('forward')}>Forward</MenuItem>
+              </MenuContent>
+            </Menu>
+          </>
+        )}
         {onDone !== undefined &&
           tip(
             'Done',
