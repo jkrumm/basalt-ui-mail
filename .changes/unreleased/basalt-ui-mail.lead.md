@@ -1,3 +1,3 @@
-# A conversation list, and a clean shutdown
+# The whole mail client
 
-`ConversationList`, the first React part in `basalt-ui-mail/react`, has rows showing who, what each mail asks, and Done and Snooze actions. For clean server shutdown, pass `mailRoutes` a `drainSignal` to end every open `/watch` stream.
+`MailPage` from `basalt-ui-mail/react` is a mail client on one page: mount it over any `MailSource` to read, sort, search, snooze and write mail by keyboard or by touch. Its parts are exported too, and HTML mail shows in a sealed frame. Try it at <https://mail.basalt-ui.com>.
