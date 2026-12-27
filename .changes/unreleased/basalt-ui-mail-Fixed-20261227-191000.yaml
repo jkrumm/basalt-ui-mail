@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: Long values in Facts no longer break mid-word in the context column. Each label now sits above its value, which takes the column's width.
+time: 2026-12-27T19:10:00.000000+01:00

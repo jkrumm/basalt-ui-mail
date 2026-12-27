@@ -209,6 +209,11 @@ function shaped(now: number): Spec[] {
         facts: [
           { label: 'Benches', value: '3' },
           { label: 'Budget', value: '2,400 EUR' },
+          {
+            label: 'Unavailable January dates',
+            value:
+              '4 to 8, 14 to 16 and 23 January, while the floor of the reading room is sanded and the shelving is out',
+          },
         ],
       },
       messages: [

@@ -53,7 +53,7 @@ export function ContextColumn({
       )}
       {facts.length > 0 && (
         <Section title="Facts" headingLevel={3}>
-          <Facts rows={facts} />
+          <Facts rows={facts} layout="stacked" columns={2} />
         </Section>
       )}
       {(links.length > 0 || makeTask) && (
