@@ -1,7 +1,7 @@
 {
   "format": 1,
   "profile": "parts",
-  "version": "3.63.0",
+  "version": "3.66.0",
   "roots": {
     "packages/basalt-ui-mail/src": "parts"
   },

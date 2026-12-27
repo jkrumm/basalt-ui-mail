@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: 'Needs basalt-ui 3.66.0 or later. In the search box, Enter and leaving the box now search at once.'
+time: 2026-12-27T17:00:00.000000+01:00

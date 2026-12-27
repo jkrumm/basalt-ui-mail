@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactElement, ReactNode, RefObject } from 'react'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Mail, PanelRight, SquarePen } from 'lucide-react'
-import { externalField, notify, useControl, useNow } from 'basalt-ui'
+import { externalField, notify, useNow } from 'basalt-ui'
 import { createQueryClient, shotState, shouldRetryQuery } from 'basalt-ui/data'
 import {
   EmptyState,
@@ -45,7 +45,7 @@ import type { ReplyMode } from './conversation.js'
 import { HelpSheet } from './help.js'
 import { keyOrigin, useMailKey } from './keys.js'
 import { ConversationList } from './list.js'
-import { CHIPS, chipsIn, useSearchBox, withChips } from './search.js'
+import { CHIPS, SEARCH_DEBOUNCE_MS, chipsIn, withChips } from './search.js'
 import { MoreMenu } from './more.js'
 import type { MoreAct, Verdict } from './more.js'
 import { ListsBar } from './reading.js'
@@ -173,9 +173,8 @@ function Screen(props: MailPageProps): ReactElement {
   const [snoozing, setSnoozing] = useState<{ row: ConversationRow; anchor: Element | null }>()
   const [snoozeOpen, setSnoozeOpen] = useState(false)
   const [help, setHelp] = useState(false)
-  // The box shows what is typed at once and commits the query to the address; a non-empty query is a search.
-  const search = useSearchBox(query ?? '', (next) => go({ ...location, query: next }))
-  const [typed] = useControl(search.field)
+  // The bar's box commits the query to the address after a pause; a non-empty query is a search.
+  const commitQuery = (next: string): void => go({ ...location, query: next })
   const searching = (query ?? '').trim() !== ''
 
   // A move of the host's own, such as its Back button, leaves a new mail too.
@@ -340,8 +339,8 @@ function Screen(props: MailPageProps): ReactElement {
               size="sm"
               aria-label="Narrow the results"
               options={CHIPS.map(({ value, label }) => ({ value, label }))}
-              value={chipsIn(typed)}
-              onValueChange={(values: string[]) => search.choose(withChips(typed, values))}
+              value={chipsIn(query ?? '')}
+              onValueChange={(values: string[]) => commitQuery(withChips(query ?? '', values))}
             />
           </ControlHome>
         </div>
@@ -465,7 +464,15 @@ function Screen(props: MailPageProps): ReactElement {
                 reading: { ...badge(counts?.unread.reading), max: 99 },
               },
             }}
-            search={{ state: search.field, label: 'Search mail', hint: '/' }}
+            search={{
+              state: externalField<string>(
+                { get: () => query ?? '', set: commitQuery, subscribe: () => () => {} },
+                { key: 'mail-query', kind: 'string', fallback: '' },
+              ),
+              label: 'Search mail',
+              hint: '/',
+              delay: SEARCH_DEBOUNCE_MS,
+            }}
             actions={[
               {
                 id: 'write',

@@ -191,6 +191,23 @@ const typeSearch = async (text: string): Promise<void> => {
   })
 }
 
+/** Calls the box's own handler for a key or for leaving it, without waiting. */
+const pressInSearch = async (type: 'keydown' | 'blur', key?: string): Promise<void> => {
+  const box = document.querySelector<HTMLInputElement>('input[aria-label="Search mail"]')
+  if (box === null) throw new Error('no search box')
+  const name = Object.keys(box).find((prop) => prop.startsWith('__reactProps')) ?? ''
+  const props = (box as unknown as Record<string, Record<string, (event: unknown) => void>>)[name]
+  await act(async () => {
+    props?.[type === 'blur' ? 'onBlur' : 'onKeyDown']?.({
+      key,
+      currentTarget: box,
+      target: box,
+      nativeEvent: new KeyboardEvent('keydown', { key }),
+      preventDefault: () => {},
+    })
+  })
+}
+
 const chip = (label: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find(
     (button) => textOf(button) === label,
@@ -210,6 +227,18 @@ describe('search in the mail bar', () => {
     expect(places).toEqual([])
     await until(() => places.length === 1)
     expect(places).toEqual([{ tab: 'inbox', query: 'contract' }])
+  })
+
+  test('Enter and leaving the box commit at once', async () => {
+    const { source } = await setup()
+    const places = hosted(source, { tab: 'inbox' })
+    await until(() => listed().length > 0)
+    await typeSearch('contract')
+    await pressInSearch('keydown', 'Enter')
+    expect(places).toEqual([{ tab: 'inbox', query: 'contract' }])
+    await typeSearch('contracts')
+    await pressInSearch('blur')
+    expect(places.at(-1)?.query).toBe('contracts')
   })
 
   test('a query lists the mail of every lane and state, newest first', async () => {
@@ -242,7 +271,7 @@ describe('search in the mail bar', () => {
     await typeSearch('contract')
     await until(() => places.at(-1)?.query === 'contract')
     await typeSearch('')
-    await until(() => places.at(-1)?.query === '')
+    expect(places.at(-1)?.query).toBe('')
     await until(() => listed()[0] === waiting[0])
     expect(listed()).toEqual(waiting.slice(0, listed().length))
     expect(places.at(-1)?.tab).toBe('waiting')
