@@ -1,6 +1,6 @@
 /**
- * The demo: `MailPage` over a memory source filled with invented mail. The address holds where the reader is, `?tab` and
- * `?c` (the open conversation); `?c=first` opens the first one listed.
+ * The demo: `MailPage` over a memory source filled with invented mail. The address holds where the reader is, `?tab`,
+ * `?c` (the open conversation) and `?q` (a search); `?c=first` opens the first one listed.
  */
 import './index.css'
 import { LucideProvider } from 'lucide-react'
@@ -38,16 +38,21 @@ async function firstListed(tab: MailTab): Promise<string | undefined> {
 async function readAddress(): Promise<MailLocation> {
   const params = new URLSearchParams(window.location.search)
   const tab = params.get('tab')
-  const place: MailLocation = { tab: isTab(tab) ? tab : 'inbox' }
+  const place: MailLocation = {
+    tab: isTab(tab) ? tab : 'inbox',
+    query: params.get('q') ?? undefined,
+  }
   const open = params.get('c') ?? undefined
   return { ...place, conversation: open === 'first' ? await firstListed(place.tab) : open }
 }
 
 /** Keeps every other parameter of the address. */
-function writeAddress({ tab, conversation }: MailLocation): void {
+function writeAddress({ tab, conversation, query }: MailLocation): void {
   const url = new URL(window.location.href)
   if (tab === 'inbox') url.searchParams.delete('tab')
   else url.searchParams.set('tab', tab)
+  if (query === undefined || query === '') url.searchParams.delete('q')
+  else url.searchParams.set('q', query)
   if (conversation === undefined) url.searchParams.delete('c')
   else url.searchParams.set('c', conversation)
   window.history.pushState(null, '', url)
