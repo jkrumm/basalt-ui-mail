@@ -17,7 +17,11 @@
   },
   "files": [
     "dist/",
-    "src/"
+    "src/",
+    "!dist/tokens.css",
+    "!dist/basalt.tokens.css",
+    "!src/tokens.css",
+    "!src/basalt.tokens.css"
   ],
   "type": "module",
   "sideEffects": [

@@ -48,7 +48,7 @@ The frame inherits the app's CSP on top of its own. Under `default-src 'self'` t
 embedded images. The app needs at least:
 
 ```
-style-src 'self' 'unsafe-inline'; img-src 'self' data: <image-proxy-origin>
+style-src 'self' 'unsafe-inline'; img-src 'self' data:
 ```
 
 ## Frame CSP
@@ -57,7 +57,8 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data: <image-proxy-origin>
 default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'
 ```
 
-For an allowed sender, the image proxy's origin is appended to `img-src`.
+The server sends images as `data:` URIs, so an allowed sender needs no wider policy. A source that serves them from a
+proxy instead names its origin (`imageOrigin`): the frame appends it to `img-src`, and the host's policy must too.
 
 ## Sanitiser (`mail-srv-html`)
 
@@ -66,7 +67,7 @@ For an allowed sender, the image proxy's origin is appended to `img-src`.
 - `<body>` becomes a `<div>`, and `bgcolor` becomes `background-color`.
 - Links keep `http:`, `https:`, `mailto:`, `tel:` and `#`; every link gets `target="_blank" rel="noopener noreferrer"`.
 - Images keep `data:image/(png|jpeg|gif|webp)`. `cid:` resolves to a `data:` URI. A remote image loses `src` until the
-  sender is allowed, then points at the proxy.
+  sender is allowed; then the server fetches it and it arrives as a `data:` URI.
 - The contents of `script`, `noscript`, `textarea`, `option`, `title` and `xmp` are dropped.
 
 Tags:
@@ -116,9 +117,6 @@ word-spacing word-wrap
 
 ## Run it
 
-```sh
-cd spikes/html && bun install && bunx playwright install chromium webkit && bun measure.ts
-```
-
-`DETAIL=1` also prints what a `default-src 'self'` host does to the frame. The fixtures are invented mail in
-`spikes/html/fixtures.ts`.
+The trial code is in the git history. The frame the package ships is measured by
+`bun packages/basalt-ui-mail/tests/frame/frame.measure.ts` (`bunx playwright install chromium webkit` once per host).
+The fixtures are invented mail in `packages/basalt-ui-mail/tests/frame/fixtures.ts`.

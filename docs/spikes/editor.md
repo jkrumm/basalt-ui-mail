@@ -1,6 +1,6 @@
 # Spike: the mail editor
 
-Three editors got the same minimal composer (bold, italic, link, lists, quote, a quoted reply below), driven at 390 px in Playwright Chromium and WebKit. Reproduce with `cd spikes/editor && bun install && bun measure.ts` (once per host: `bunx playwright install chromium webkit`). Measured 2026-12-24; the outputs land in `spikes/editor/dist/`.
+Three editors got the same minimal composer (bold, italic, link, lists, quote, a quoted reply below), driven at 390 px in Playwright Chromium and WebKit. Measured 2026-12-24; the trial code is in the git history.
 
 | Measure | Tiptap 3.35.3 | @react-email/editor 1.9.0 | Lexical 0.54.0 |
 |-|-|-|-|
@@ -13,11 +13,11 @@ Three editors got the same minimal composer (bold, italic, link, lists, quote, a
 
 Choice: Tiptap (it passes all four): `@tiptap/core`, `@tiptap/pm`, `@tiptap/react` and `@tiptap/starter-kit`, each pinned at 3.35.3, in the package's `dependencies` behind the composer's lazy import.
 
-Configure it as `spikes/editor/tiptap.tsx` does: headings 1 to 3, no horizontal rule, no trailing node, links without `target`, `rel` or `class`. The serialiser is `spikes/editor/serialise.ts` (under 100 lines), the plain text `spikes/editor/text.ts`.
+Configure it as `packages/basalt-ui-mail/src/react/editor.tsx` does: headings 1 to 3, no horizontal rule, no trailing node, links without `target`, `rel` or `class`. The serialiser and the plain text are in `packages/basalt-ui-mail/src/react/editor-html.ts`.
 
 ## HTML the composer emits
 
-Before saving, the composer passes the editor's `getHTML()` through `serialise.ts`. Only `p`, `br`, `strong`, `em`, `u`, `s`, `a[href]`, `ul`, `ol`, `li`, `blockquote`, `pre`, `code` and `h1`-`h3` remain. Link targets may be `http`, `https`, `mailto` or `tel`.
+Before saving, the composer passes the editor's `getHTML()` through `serialise`. Only `p`, `br`, `strong`, `em`, `u`, `s`, `a[href]`, `ul`, `ol`, `li`, `blockquote`, `pre`, `code` and `h1`-`h3` remain. Link targets may be `http`, `https`, `mailto` or `tel`.
 
 An empty paragraph keeps a `br`, because mail clients give an empty `p` no height. List items hold a `p`, so the server sets `margin:0` inline on `p` when it builds the MIME.
 
@@ -27,7 +27,7 @@ The subset allows no `start` attribute, so a numbered list that starts at 3 is s
 
 ## Plain-text alternative
 
-`text.ts` derives plain text from the serialised HTML: a blank line between blocks, `- ` and `1. ` lists, `> ` quotes and `label <url>` links. `editor.getText()` would drop link targets and list markers.
+`toText` derives plain text from the serialised HTML: a blank line between blocks, `- ` and `1. ` lists, `> ` quotes and `label <url>` links. `editor.getText()` would drop link targets and list markers.
 
 ## Quoted original
 

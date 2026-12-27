@@ -5,7 +5,7 @@
 import { chromium, webkit } from 'playwright'
 import type { BrowserType, Request } from 'playwright'
 
-import { FIXTURES } from '../../../../spikes/html/fixtures.ts'
+import { FIXTURES } from './fixtures.ts'
 import { newsletter } from '../../src/seed/bodies.ts'
 
 const HOST = 'https://host.test/'

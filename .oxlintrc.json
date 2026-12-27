@@ -26,7 +26,6 @@
   "ignorePatterns": [
     "dist",
     "node_modules",
-    "spikes/**",
     "**/tests/fixtures/**",
     "**/tsup.config.ts",
     "**/*.module.css.d.ts"

@@ -8,7 +8,6 @@
   "ignorePatterns": [
     "**/.basalt/**",
     ".claude/**",
-    "spikes/**",
     ".oxlintrc.basalt.json",
     ".stylelintrc.basalt.json",
     "packages/basalt-ui-mail/src/tokens.css",
