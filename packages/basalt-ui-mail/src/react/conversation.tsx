@@ -31,7 +31,7 @@ type MailAttachment = NonNullable<MailMessage['attachments']>[number]
 
 export type ConversationViewProps = {
   conversation: Conversation
-  /** The owner's address, left out of the reply-all count. Omit it and every address on the latest mail counts. */
+  /** The owner's address, left out of the reply-all count. Omit it and Reply all needs two addresses beyond the sender, as one may be the owner's. */
   me?: string | null | undefined
   /** Omit it and there is no Reply: a mail that is only read. */
   onReply?: ((mode: ReplyMode) => void) | undefined
@@ -293,7 +293,8 @@ export function ConversationView({
                 </span>
               </Tooltip>
               <MenuContent>
-                {othersOn(conversation, me) > 1 && (
+                {/* Without the owner's address one of the others may be the owner. */}
+                {othersOn(conversation, me) > (me ? 0 : 1) && (
                   <MenuItem onClick={() => onReply('replyAll')}>Reply all</MenuItem>
                 )}
                 <MenuItem onClick={() => onReply('forward')}>Forward</MenuItem>

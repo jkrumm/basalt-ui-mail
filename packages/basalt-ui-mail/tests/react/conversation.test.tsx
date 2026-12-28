@@ -1,3 +1,5 @@
+// First: the window stands before the react imports below, so the menu draws.
+import { restoreDom } from '../setup/dom.ts'
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import type { ReactElement } from 'react'
@@ -42,6 +44,7 @@ afterAll(() => {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor)
     else Reflect.deleteProperty(globalThis, key)
   }
+  restoreDom()
 })
 
 let root: Root | undefined
@@ -257,6 +260,37 @@ describe('the snooze presets on a fixed clock', () => {
     act(() => buttonNamed(node, 'Tomorrow 08:00')?.click())
     expect(onSnooze.mock.calls[0]?.[0]).toBe(new Date(2026, 11, 25, 8, 0).toISOString())
     expect(onDone).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the reply options', () => {
+  const owner = 'owner@example.com'
+  const cc = { name: null, address: 'front.desk@example.org' }
+
+  async function replyItems(messages: Message[], me: string | undefined): Promise<string[]> {
+    mount(view({ conversation: conversation(messages), me }))
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="Reply options"]')?.click(),
+    )
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(textOf)
+  }
+
+  const toOwner = [{ name: null, address: owner }]
+
+  test('Reply all shows with the sender, the owner and one Cc', async () => {
+    const items = await replyItems([message('m1', { to: toOwner, cc: [cc] })], owner)
+    expect(items).toContain('Reply all')
+  })
+
+  test('Reply all does not show with the sender and the owner only', async () => {
+    const items = await replyItems([message('m1', { to: toOwner })], owner)
+    expect(items).not.toContain('Reply all')
+    expect(items).toContain('Forward')
+  })
+
+  test('Reply all does not show while the owner is unknown and may be the one other', async () => {
+    const items = await replyItems([message('m1', { to: toOwner })], undefined)
+    expect(items).not.toContain('Reply all')
   })
 })
 

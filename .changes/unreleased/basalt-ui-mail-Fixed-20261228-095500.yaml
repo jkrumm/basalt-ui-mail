@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: '"Reply all" now appears in the "Reply options" menu when a mail has one recipient besides the sender and you, for example a single Cc.'
+time: 2026-12-28T09:55:00.000000+01:00
