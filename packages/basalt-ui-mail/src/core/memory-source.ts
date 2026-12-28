@@ -2,7 +2,7 @@
 // demos. The write rules are in memory-actions.ts.
 
 import { clone, createMemoryWrites, pageSize } from './memory-actions.js'
-import type { MemoryControls } from './memory-actions.js'
+import type { MemoryControls, SendEnd } from './memory-actions.js'
 import { matchesQuery } from './query.js'
 import { DEFAULT_LIMIT, MailError } from './source.js'
 import type { ConversationPage, Counts, ListOptions, MailSource } from './source.js'
@@ -15,6 +15,11 @@ export interface MemorySourceOptions {
   now?: () => number
   /** Whether the owner has unlocked, default always; without it `send` rejects with `session-required`. */
   session?: () => boolean
+  /**
+   * What a queued mail ends as when its send time comes, default `sent`. A `failed` or `unconfirmed` one keeps its
+   * draft and adds no message, so a demo or a test can show both.
+   */
+  outcome?: SendEnd
 }
 
 /** A place in the list order: a row's time in epoch milliseconds and its id. */
@@ -70,6 +75,7 @@ export function createMemorySource(options: MemorySourceOptions): MailSource & M
     data,
     now: options.now ?? Date.now,
     session: options.session ?? (() => true),
+    outcome: options.outcome ?? 'sent',
   })
 
   const list = async (filter: ListOptions = {}): Promise<ConversationPage> => {

@@ -153,6 +153,21 @@ describe('awkward shapes', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
+  test('an attachment downloads a data: URL of its size', () => {
+    const files = messages.flatMap((message) => message.attachments)
+    const linked = files.flatMap((file) =>
+      file.href === null ? [] : [{ ...file, href: file.href }],
+    )
+    expect(linked.length).toBeGreaterThan(0)
+    for (const { type, size, href } of linked) {
+      expect(href.startsWith(`data:${type},`)).toBe(true)
+      const bytes = decodeURIComponent(href.slice(href.indexOf(',') + 1))
+      expect(bytes).toHaveLength(size)
+      expect(bytes).toStartWith('%PDF-')
+      expect(Number(/startxref\n(\d+)/.exec(bytes)?.[1])).toBe(bytes.indexOf('xref\n0 6'))
+    }
+  })
+
   test('subjects: empty, 500 characters, right to left, emoji', () => {
     expect(has(({ row }) => row.subject === '')).toBe(true)
     expect(has(({ row }) => row.subject.length === 500)).toBe(true)

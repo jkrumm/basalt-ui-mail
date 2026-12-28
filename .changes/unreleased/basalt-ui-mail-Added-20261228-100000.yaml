@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: Demos and tests can show a mail that failed to send or was not confirmed, with the `outcome` option of `createMemorySource` (`failed` or `unconfirmed`).
+time: 2026-12-28T10:00:00.000000+01:00

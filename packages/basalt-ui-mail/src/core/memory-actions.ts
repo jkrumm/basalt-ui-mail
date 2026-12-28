@@ -41,11 +41,14 @@ export interface MemoryControls {
   deliver(message: DeliveredMessage, verdict: Verdict): void
 }
 
+export type SendEnd = Extract<OutboxItem['status'], 'sent' | 'failed' | 'unconfirmed'>
+
 export interface MemoryState {
   /** The source's own copy, changed in place. */
   data: MailData
   now: () => number
   session: () => boolean
+  outcome: SendEnd
 }
 
 type Writes = Omit<MailSource, 'accounts' | 'list' | 'conversation'> & MemoryControls
@@ -103,7 +106,7 @@ function sameAddress(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
 }
 
-export function createMemoryWrites({ data, now, session }: MemoryState): MemoryWrites {
+export function createMemoryWrites({ data, now, session, outcome }: MemoryState): MemoryWrites {
   const listeners = new Set<{ onChange: (change: MailChange) => void }>()
   /** The state a snoozed conversation returns to. */
   const before = new Map<string, State>()
@@ -216,13 +219,19 @@ export function createMemoryWrites({ data, now, session }: MemoryState): MemoryW
       if (row.state !== null) follow(row, row.state)
       changed.push(row.id)
     }
+    /** A draft that is no conversation's yet stayed behind: anything may have changed. */
+    let loose = false
     for (const { item, draft } of outbox) {
       if (item.status !== 'queued' || Date.parse(item.sendAt) > time) continue
-      item.status = 'sent'
-      drafts.delete(draft.id)
-      changed.push(leave(draft, item.sendAt))
+      item.status = outcome
+      if (outcome === 'sent') {
+        drafts.delete(draft.id)
+        changed.push(leave(draft, item.sendAt))
+      } else if (draft.conversationId === null) loose = true
+      else changed.push(draft.conversationId)
     }
-    if (changed.length > 0) report(changed)
+    if (loose) report(null)
+    else if (changed.length > 0) report(changed)
   }
 
   /** Runs a keyed write once; a repeat answers the first result. */

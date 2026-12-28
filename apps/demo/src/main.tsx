@@ -1,6 +1,7 @@
 /**
  * The demo: `MailPage` over a memory source filled with invented mail. The address holds where the reader is, `?tab`,
- * `?c` (the open conversation) and `?q` (a search); `?c=first` opens the first one listed.
+ * `?c` (the open conversation) and `?q` (a search); `?c=first` opens the first one listed. `?send=failed` or
+ * `?send=unconfirmed` makes every mail sent end that way.
  */
 import './index.css'
 import { LucideProvider } from 'lucide-react'
@@ -14,7 +15,12 @@ import { MailPage } from 'basalt-ui-mail/react'
 import type { MailLocation, MailTab } from 'basalt-ui-mail/react'
 import { seedMail } from 'basalt-ui-mail/seed'
 
-const source = createMemorySource({ data: seedMail({ now: new Date() }) })
+const send = new URLSearchParams(window.location.search).get('send')
+
+const source = createMemorySource({
+  data: seedMail({ now: new Date() }),
+  outcome: send === 'failed' || send === 'unconfirmed' ? send : 'sent',
+})
 
 /** What each tab lists, in its order. */
 const LISTED: Record<MailTab, ListOptions[]> = {

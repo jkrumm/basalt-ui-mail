@@ -75,6 +75,33 @@ function dice(seed: number): Dice {
   }
 }
 
+/**
+ * A download that needs no server: a one-page PDF naming the file, padded to `size` bytes, as a `data:` URL. Only
+ * PDFs are attached without a `cid`.
+ */
+function fileHref({ name, type, size }: Pick<Attachment, 'name' | 'type' | 'size'>): string {
+  const text = `BT /F1 18 Tf 72 770 Td (Invented file: ${name}) Tj ET`
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>',
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+    `<</Length ${text.length}>>stream\n${text}\nendstream`,
+  ]
+  let body = '%PDF-1.4\n'
+  const offsets = objects.map((object, index) => {
+    const at = String(body.length).padStart(10, '0')
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`
+    return `${at} 00000 n \n`
+  })
+  const table = `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<</Size 6/Root 1 0 R>>\n`
+  // A fixed width, so that the padding changes no other length.
+  const end = (at: number): string => `startxref\n${String(at).padStart(10, '0')}\n%%EOF\n`
+  const padding = `%${'.'.repeat(Math.max(0, size - body.length - table.length - end(0).length - 2))}\n`
+  const file = body + padding + table + end(body.length + padding.length)
+  return `data:${type},${encodeURIComponent(file)}`
+}
+
 interface MessageSpec {
   body: Body
   outgoing?: boolean
@@ -132,7 +159,7 @@ function build(spec: Spec, id: string, now: number): Conversation {
       attachments: (item.attachments ?? []).map((file, n): Attachment => {
         const fileId = `${messageId}-a${n + 1}`
         // An inline part has nothing to download.
-        const href = file.cid === undefined ? `https://example.com/files/${fileId}` : null
+        const href = file.cid === undefined ? fileHref(file) : null
         return { ...file, id: fileId, href }
       }),
     }
@@ -535,7 +562,7 @@ function sendersOf(
 
 /**
  * A whole invented mailbox. The same arguments give the same data. Every person, address and URL is made up and
- * under example.com, example.org or example.net.
+ * under example.com, example.org or example.net; an attachment downloads from a `data:` URL of invented bytes.
  */
 export function seedMail({ seed = 1, now, conversations = 600 }: SeedOptions): MailData {
   const present = now.getTime()

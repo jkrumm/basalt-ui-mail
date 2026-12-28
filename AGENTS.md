@@ -40,7 +40,8 @@ every query of `MailPage`, as basalt-ui's `query-home` rule asks.
 
 ## Demo
 
-`apps/demo` mounts `MailPage` over `createMemorySource` and `seedMail`, on the package's source, not its dist. After a
+`apps/demo` mounts `MailPage` over `createMemorySource` and `seedMail`, on the package's source, not its dist.
+`?send=failed` or `?send=unconfirmed` makes every send end that way, once its undo window has passed. After a
 change to a part: `cd apps/demo && bun run build && rm -rf shots-r && ./node_modules/.bin/basalt-ui shot / '/?c=first'
 '/?tab=waiting' '/?tab=done' --dist dist --out shots-r && ./node_modules/.bin/basalt-ui shot detect --out shots-r`, and
 look at the frames. A menu, popover or sheet opens in a portal, which the tests cannot show: check it here.

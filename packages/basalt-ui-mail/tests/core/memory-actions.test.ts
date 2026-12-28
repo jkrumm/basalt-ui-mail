@@ -64,6 +64,35 @@ test('session-required: a locked source sends nothing', async () => {
   expect(await source.outbox()).toEqual([])
 })
 
+describe('a send that does not end as sent', () => {
+  for (const outcome of ['failed', 'unconfirmed'] as const) {
+    test(`${outcome}: the draft stays and no message is added`, async () => {
+      let time = 0
+      const source = createMemorySource({ data: EMPTY, now: () => time, outcome })
+      source.deliver(mail('1'), TRIAGE)
+      const draft = await source.draft.save({
+        accountId: 'work',
+        conversationId: 'thread',
+        mode: 'reply',
+        to: [{ name: null, address: 'kim@example.org' }],
+        cc: [],
+        bcc: [],
+        subject: 'Berth',
+        text: 'It is.',
+        html: null,
+        attachments: [],
+      })
+      await source.send(draft.id, draft.version, 'k')
+      time = 60_000
+
+      expect((await source.outbox()).map((item) => item.status)).toEqual([outcome])
+      expect(await source.draft.get(draft.id)).toEqual(draft)
+      const { messages } = await source.conversation('thread')
+      expect(messages).toHaveLength(1)
+    })
+  }
+})
+
 describe('an undo leaves what a later write decided', () => {
   const later = {
     'a verdict': (source: ReturnType<typeof createMemorySource>) =>
