@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: 'A send whose request was lost is sent on the next press, also when an earlier send of the same draft is still listed as sent.'
+time: 2026-12-28T14:09:00.000000+01:00

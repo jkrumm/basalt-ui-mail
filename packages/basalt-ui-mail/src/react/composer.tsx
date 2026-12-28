@@ -67,7 +67,13 @@ export function Composer(props: ComposerProps): ReactElement {
   return <ComposerFor key={`${mode}:${conversation?.row.id ?? ''}:${draftId}`} {...props} />
 }
 
-type Loaded = { draft: Draft; accounts: MailAccount[]; pending: OutboxItem | undefined }
+type Loaded = {
+  draft: Draft
+  accounts: MailAccount[]
+  pending: OutboxItem | undefined
+  /** What the outbox already held: none of it is a send made from here. */
+  before: ReadonlySet<string>
+}
 
 const codeOf = (error: unknown): string => (error instanceof MailError ? error.code : 'unavailable')
 
@@ -114,7 +120,8 @@ async function load(
       item.draftId === draftId &&
       (item.status === 'queued' || item.status === 'sending' || item.status === 'unconfirmed'),
   )
-  return { draft: held ?? freshDraft(mode, conversation, accounts), accounts, pending }
+  const before = new Set(outbox.map((item) => item.id))
+  return { draft: held ?? freshDraft(mode, conversation, accounts), accounts, pending, before }
 }
 
 function ComposerFor(props: ComposerProps): ReactElement {
@@ -486,6 +493,8 @@ function ComposerForm({
       const queued = (await source.outbox()).findLast(
         (item) =>
           item.draftId === latest.current.id &&
+          // A sent mail stays listed for a while, and the draft may have been kept with a newer text.
+          !loaded.before.has(item.id) &&
           item.status !== 'cancelled' &&
           item.status !== 'failed',
       )

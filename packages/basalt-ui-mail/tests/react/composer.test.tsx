@@ -366,6 +366,53 @@ describe('the composer', () => {
     expect((await editor()).getText()).toBe('Hello and more')
   })
 
+  test('an older sent mail does not stand for a send that never arrived', async () => {
+    let requests = 0
+    let held = ''
+    const { source, conversation, sends } = await setup((memory) => ({
+      send: async (id, version, key) => {
+        requests += 1
+        if (requests > 1) return memory.send(id, version, key)
+        throw new MailError('unavailable', 'the request was lost')
+      },
+      // The draft was sent once before, and kept: the outbox still lists that send.
+      outbox: async () => [
+        {
+          id: 'older',
+          status: 'sent',
+          sendAt: new Date(Date.now() - 60_000).toISOString(),
+          to: [],
+          subject: '',
+          draftId: held,
+          undo: 'older',
+        },
+        ...(await memory.outbox()),
+      ],
+    }))
+    const draft = await source.draft.save({
+      mode: 'reply',
+      accountId: conversation.row.accountId,
+      conversationId: conversation.row.id,
+      to: [{ name: null, address: 'a@example.com' }],
+      cc: [],
+      bcc: [],
+      subject: 'Re',
+      text: 'As sent before',
+      html: null,
+      attachments: [],
+    })
+    held = draft.id
+    open({ source, mode: 'reply', conversation: { ...conversation, draftId: draft.id } })
+    await type(' and more')
+    await press('Send')
+    await until(() => document.body.textContent?.includes('goes out once'))
+    await press('Send')
+    await until(() => document.body.textContent?.includes('Sending'))
+    expect(requests).toBe(2)
+    expect(sends).toHaveLength(2)
+    expect(await statuses(source)).toEqual(['sent', 'queued'])
+  })
+
   test('an unconfirmed send offers no resend', async () => {
     const { source, conversation } = await setup((memory) => ({
       send: async (id, version, key) => ({
