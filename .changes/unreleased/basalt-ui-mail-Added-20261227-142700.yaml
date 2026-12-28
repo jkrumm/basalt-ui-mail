@@ -1,4 +1,4 @@
 project: basalt-ui-mail
 kind: Added
-body: 'The Reading tab of `MailPage` now lets the owner pick which newsletters to read, using the "Lists" button. An open newsletter has no reply box, Done, Task or context column. `ConversationView` shows no Reply when you leave out `onReply`.'
+body: 'The Reading tab of `MailPage` now lets the owner pick which newsletters to read, using the "Lists" button. An open newsletter has no reply box, Task or context column; Archive, on the mail, its row, a swipe or the key e, takes it out of the tab, with Undo. `ConversationView` shows no Reply when you leave out `onReply`.'
 time: 2026-12-27T14:27:00.000000+01:00

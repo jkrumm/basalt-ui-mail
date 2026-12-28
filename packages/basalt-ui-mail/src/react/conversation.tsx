@@ -7,7 +7,7 @@
  */
 import { useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
-import { Check, Clock, ListTodo } from 'lucide-react'
+import { Archive, Check, Clock, ListTodo } from 'lucide-react'
 import { MailThread } from 'basalt-ui/cards'
 import type { MailMessage } from 'basalt-ui/cards'
 import type { CalendarDate, Format } from 'basalt-ui/core/format'
@@ -37,6 +37,8 @@ export type ConversationViewProps = {
   onReply?: ((mode: ReplyMode) => void) | undefined
   /** Omit it and the action is absent: the mail is done already. */
   onDone?: (() => void) | undefined
+  /** What the Done button says and draws; a newsletter's Done is Archive. Default Done. */
+  doneLabel?: 'Done' | 'Archive' | undefined
   /** The picked moment as an ISO 8601 instant. Omit it and the action is absent: only the lane people carries a state. */
   onSnooze?: ((until: string) => void) | undefined
   /** Shows the Task action. Omit it and the action is absent. */
@@ -226,6 +228,7 @@ export function ConversationView({
   me,
   onReply,
   onDone,
+  doneLabel = 'Done',
   onSnooze,
   onTask,
   more,
@@ -300,11 +303,11 @@ export function ConversationView({
         )}
         {onDone !== undefined &&
           tip(
-            'Done',
+            doneLabel,
             'done',
             <Button variant="secondary" onClick={onDone}>
-              <Check />
-              Done
+              {doneLabel === 'Archive' ? <Archive /> : <Check />}
+              {doneLabel}
             </Button>,
           )}
         {onSnooze !== undefined &&

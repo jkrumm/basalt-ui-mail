@@ -295,13 +295,45 @@ describe('the mail page', () => {
     await until(() => listed()[0] === at(todo, 0).id)
   })
 
-  test('Done in Reading archives, and there is no Snooze', async () => {
+  test('an open newsletter is archived by its button and by e, and Undo restores it', async () => {
+    const { source, memory, reading } = await setup()
+    const [first, second] = [at(reading, 0), at(reading, 1)]
+    const folder = async () => (await memory.conversation(first.id)).row.folder
+    open({ source, location: undefined })
+    const reads = await until(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) =>
+        textOf(tab).startsWith('Reading'),
+      ),
+    )
+    await act(async () => reads.click())
+    await until(() => listed().includes(first.id))
+    await act(async () =>
+      document.querySelector<HTMLElement>(`[data-mail-open="${first.id}"]`)?.click(),
+    )
+    await opened(first)
+    for (const archive of [() => pressInMail('Archive'), () => pressKey('e')]) {
+      await archive()
+      await opened(second)
+      await until(() => !listed().includes(first.id))
+      expect(await folder()).toBe('archive')
+      await undo('Archived')
+      await opened(first)
+      await until(() => listed()[0] === first.id)
+      expect(await folder()).toBe('inbox')
+      toasts.length = 0
+    }
+  })
+
+  test('Archive on a row in Reading archives, and there is no Snooze', async () => {
     const { source, memory, reading } = await setup()
     const first = at(reading, 0)
     open({ source, location: { tab: 'reading' } })
     await until(() => listed().includes(first.id))
     expect(buttonNamed('Snooze')).toBeUndefined()
-    await doneOnRow()
+    const archive = await until(() =>
+      document.querySelector<HTMLButtonElement>('button[aria-label="Archive"]'),
+    )
+    await act(async () => archive.click())
     await until(() => !listed().includes(first.id))
     expect((await memory.conversation(first.id)).row.folder).toBe('archive')
   })

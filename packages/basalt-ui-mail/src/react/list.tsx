@@ -26,6 +26,8 @@ export type ConversationListProps = {
   onOpen: (id: string) => void
   /** Omit it and the rows have no Done. */
   onDone?: ((id: string) => void) | undefined
+  /** What a row's Done is called and draws; a newsletter's Done is Archive. Default Done. */
+  doneLabel?: 'Done' | 'Archive' | undefined
   /** Omit it and the rows have no Snooze: only the lane people carries a state. */
   onSnooze?: ((id: string) => void) | undefined
   hasMore?: boolean | undefined
@@ -96,9 +98,20 @@ const SNOOZE = (
     <path d="M12 9v4l2.5 2.5" />
   </>
 )
-const ICONS = { done: iconAction('Done', DONE), snooze: iconAction('Snooze', SNOOZE) }
-const KEYED_ICONS = {
-  done: iconAction(keyed('Done', 'done'), DONE),
+const ARCHIVE = (
+  <>
+    <rect x="2" y="3" width="20" height="5" rx="1" />
+    <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4" />
+  </>
+)
+const ICONS = {
+  Done: iconAction('Done', DONE),
+  Archive: iconAction('Archive', ARCHIVE),
+  snooze: iconAction('Snooze', SNOOZE),
+}
+const KEYED_ICONS: typeof ICONS = {
+  Done: iconAction(keyed('Done', 'done'), DONE),
+  Archive: iconAction(keyed('Archive', 'done'), ARCHIVE),
   snooze: iconAction(keyed('Snooze', 'snooze'), SNOOZE),
 }
 
@@ -109,6 +122,7 @@ export function ConversationList({
   activeId = null,
   onOpen,
   onDone,
+  doneLabel = 'Done',
   onSnooze,
   hasMore,
   onLoadMore,
@@ -123,7 +137,8 @@ export function ConversationList({
   const groupById = new Map(rows.map((row) => [row.id, isToDo(row) ? TODO : NEW] as const))
   const actions: RowAction[] = []
   if (onDone) {
-    actions.push({ id: 'done', label: 'Done', icon: icons.done, run: (item) => onDone(item.id) })
+    const run: RowAction['run'] = (item) => onDone(item.id)
+    actions.push({ id: 'done', label: doneLabel, icon: icons[doneLabel], run })
   }
   if (onSnooze) {
     const run: RowAction['run'] = (item) => onSnooze(item.id)

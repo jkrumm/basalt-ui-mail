@@ -198,7 +198,7 @@ function Screen(props: MailPageProps): ReactElement {
   const feed = useFeed(source, tab, query)
   const stuck = useQuery(stuckQuery(source)).data ?? []
   const rows = feed.phase.data ?? []
-  // An open newsletter is only read: no reply, Done button or context. Its row keeps Done.
+  // An open newsletter is only read and archived: no reply or context.
   const reading = tab === 'reading'
   const picked = useQuery({ ...listsQuery(source), enabled: reading }).data
 
@@ -240,10 +240,11 @@ function Screen(props: MailPageProps): ReactElement {
   }
   // A lane without states has no Done of its own: what is read there leaves the inbox.
   const done = (row: ConversationRow): void =>
-    settle(row, row.state === null ? { type: 'archive' } : { type: 'state', state: 'done' }, [
-      'Done',
-      'Not done',
-    ])
+    settle(
+      row,
+      row.state === null ? { type: 'archive' } : { type: 'state', state: 'done' },
+      row.lane === 'reading' ? ['Archived', 'Not archived'] : ['Done', 'Not done'],
+    )
   const snooze = (row: ConversationRow, until: string): void =>
     settle(row, { type: 'snooze', until }, ['Snoozed', 'Not snoozed'], tab !== 'snoozed')
   const move = (row: ConversationRow, verdict: Verdict, label: string): void => {
@@ -376,6 +377,8 @@ function Screen(props: MailPageProps): ReactElement {
         keys
         onOpen={(id) => open(id)}
         onDone={tab === 'done' ? undefined : rowAction(done)}
+        // Search results mix the lanes, so they keep one word.
+        doneLabel={reading && !searching ? 'Archive' : 'Done'}
         onSnooze={
           reading
             ? undefined
@@ -666,7 +669,7 @@ type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'no
   phone: boolean
   /** The page's root: its keys rest outside it. */
   page: RefObject<HTMLDivElement | null>
-  /** A newsletter: the mail alone, with no reply, Done button, Task or context. */
+  /** A newsletter: the mail alone, with Archive and no reply, Task or context. */
   reading: boolean
 }
 
@@ -735,7 +738,7 @@ function OpenMail({
   page,
 }: Omit<ReaderProps, 'id'> & { conversation: Conversation }): ReactElement {
   const { row, links } = conversation
-  // A newsletter is read only, whatever tab the mail was found on: a search lists every lane.
+  // A newsletter is only read and archived, whatever tab the mail was found on: a search lists every lane.
   const reading = row.lane === 'reading'
   const accounts = useQuery(accountsQuery(source)).data
   const sender = useQuery(senderQuery(source, row.from.address)).data ?? null
@@ -824,7 +827,8 @@ function OpenMail({
         headingLevel={2}
         me={accounts?.find((account) => account.id === row.accountId)?.address}
         onReply={reading ? undefined : reply}
-        onDone={canDone && !reading ? () => onDone(row) : undefined}
+        onDone={canDone ? () => onDone(row) : undefined}
+        doneLabel={reading ? 'Archive' : 'Done'}
         onSnooze={row.state === null ? undefined : (until) => onSnooze(row, until)}
         onShowImages={(message) => void writes.showImages(message.from.address)}
         imageOrigin={imageOrigin}

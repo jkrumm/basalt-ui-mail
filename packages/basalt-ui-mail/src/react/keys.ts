@@ -10,7 +10,7 @@ export const MAIL_KEYS = {
   next: { key: 'J', cap: 'j', name: 'Next conversation' },
   previous: { key: 'K', cap: 'k', name: 'Previous conversation' },
   open: { key: 'Enter', cap: 'Enter', name: 'Open' },
-  done: { key: 'E', cap: 'e', name: 'Done' },
+  done: { key: 'E', cap: 'e', name: 'Done or archive' },
   reply: { key: 'R', cap: 'r', name: 'Reply' },
   replyAll: { key: 'A', cap: 'a', name: 'Reply all' },
   forward: { key: 'F', cap: 'f', name: 'Forward' },
