@@ -205,6 +205,26 @@ describe('the composer', () => {
     expect(drafts[0]?.to).toHaveLength(1)
   })
 
+  test('the collapsed reply names Cc and Bcc beside To', async () => {
+    const { source, conversation } = await setup()
+    const saved = await source.draft.save({
+      accountId: conversation.row.accountId,
+      conversationId: conversation.row.id,
+      mode: 'replyAll',
+      to: [{ name: 'Anna Berg', address: 'anna@example.com' }],
+      cc: [{ name: null, address: 'desk@example.org' }],
+      bcc: [{ name: 'Ben Ode', address: 'ben@example.org' }],
+      subject: 'Re: Lease',
+      text: 'Hello',
+      html: null,
+      attachments: [],
+    })
+    open({ source, mode: 'replyAll', conversation, draftId: saved.id })
+    const line = 'To Anna Berg · Cc desk@example.org · Bcc Ben Ode'
+    await until(() => buttonNamed(line))
+    await until(() => document.querySelector('.ProseMirror')?.getAttribute('aria-label') === line)
+  })
+
   test('two presses of Send send once', async () => {
     const { source, conversation, sends } = await setup()
     open({ source, mode: 'reply', conversation })

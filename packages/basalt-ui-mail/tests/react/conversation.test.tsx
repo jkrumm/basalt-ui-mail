@@ -173,6 +173,24 @@ describe('the earlier messages', () => {
   })
 })
 
+describe('the message header', () => {
+  test('it names Cc beside To', () => {
+    const node = mount(
+      view({
+        conversation: conversation([
+          message('m1', { cc: [{ name: 'Front Desk', address: 'desk@example.org' }] }),
+        ]),
+      }),
+    )
+    expect(textOf(node)).toContain('to owner@example.com · Cc Front Desk · ')
+  })
+
+  test('without Cc it names To alone', () => {
+    const node = mount(view())
+    expect(textOf(node)).not.toContain('Cc ')
+  })
+})
+
 describe('the quoted text', () => {
   test('a text body hides its quoted part behind a disclosure', () => {
     const body = 'New terms attached.\n\n> Old line one'

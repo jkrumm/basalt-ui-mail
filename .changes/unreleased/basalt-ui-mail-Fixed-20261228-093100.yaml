@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: An open mail names its Cc recipients, and a collapsed reply names Cc and Bcc beside To, so a reply to all no longer hides who receives it.
+time: 2026-12-28T09:31:00.000000+01:00

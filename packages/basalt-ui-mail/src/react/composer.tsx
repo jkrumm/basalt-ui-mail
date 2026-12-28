@@ -35,7 +35,7 @@ import { useMailKey } from './keys.js'
 import { Recipients, parseAddress } from './recipients.js'
 import { trackSend } from './send.js'
 import type { SendOutcome } from './send.js'
-import { named } from './text.js'
+import { addressLine } from './text.js'
 
 const MailEditor = lazy(() => import('./editor.js').then((m) => ({ default: m.MailEditor })))
 
@@ -603,13 +603,17 @@ function ComposerForm({
     )
   }
 
-  const names = draft.to.map((entry) => named(entry.name) ?? entry.address).join(', ')
+  const addressed = addressLine([
+    ['To', draft.to],
+    ['Cc', draft.cc],
+    ['Bcc', draft.bcc],
+  ])
   const from = accounts.find((account) => account.id === draft.accountId)?.address
   const original =
     conversation === undefined || draft.mode === 'new'
       ? undefined
       : originalOf(draft.mode, conversation)
-  const label = reply && !expanded && names !== '' ? `To ${names}` : 'Message'
+  const label = (reply && !expanded && addressed) || 'Message'
   const recipients = (title: string, field: 'to' | 'cc' | 'bcc'): ReactElement => (
     <Recipients
       label={title}
@@ -644,8 +648,13 @@ function ComposerForm({
         </div>
       ) : (
         active && (
-          <Button variant="link" size="sm" className="self-start" onClick={() => setExpanded(true)}>
-            {names === '' ? 'Add recipients' : `To ${names}`}
+          <Button
+            variant="link"
+            size="sm"
+            className="max-w-full shrink self-start text-start wrap-anywhere whitespace-normal"
+            onClick={() => setExpanded(true)}
+          >
+            {addressed ?? 'Add recipients'}
           </Button>
         )
       )}

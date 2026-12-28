@@ -23,7 +23,7 @@ import type { HtmlFrameProps } from './html-frame.js'
 import { keyed } from './keys.js'
 import type { MailKey } from './keys.js'
 import { SnoozeMenu } from './snooze.js'
-import { named } from './text.js'
+import { addressLine, named } from './text.js'
 
 export type ReplyMode = 'reply' | 'replyAll' | 'forward'
 
@@ -193,11 +193,13 @@ function bodyOf(
 }
 
 function mailOf(message: Message, body: BodyProps): MailMessage {
-  const to = message.to.map((entry) => named(entry.name) ?? entry.address)
   return {
     id: message.id,
     from: { name: named(message.from.name) ?? message.from.address, address: message.from.address },
-    to: to.length > 0 ? `to ${to.join(', ')}` : undefined,
+    to: addressLine([
+      ['to', message.to],
+      ['Cc', message.cc],
+    ]),
     at: new Date(message.at),
     body: message.text,
     content: bodyOf(message, body),
