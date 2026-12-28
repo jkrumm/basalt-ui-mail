@@ -138,7 +138,7 @@ describe('the mail page on a phone', () => {
     expect(places.at(-1)?.conversation).toBeUndefined()
   })
 
-  test('Task is in More, beside no button of its own', async () => {
+  test('Task is in More, with no button of its own', async () => {
     const { todo } = await open((rows) => rows[0]!.id)
     await until(() => find(MAIL))
     expect(find(`${MAIL} button`, 'Task')).toBeUndefined()

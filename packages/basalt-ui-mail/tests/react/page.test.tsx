@@ -360,8 +360,10 @@ describe('the mail page', () => {
       },
     })
     await opened(row)
-    // Task sits in More, which this window draws no menu for; its key runs the same action.
-    await pressKey('t')
+    // Beside Snooze as a button of its own, and the key runs the same action.
+    const button = buttonNamed('Task')
+    if (button === undefined) throw new Error('no Task button on the open mail')
+    await act(async () => button.click())
     await until(() => toasts.some((toast) => toast.message.startsWith('Task made, not linked')))
     await pressKey('t')
     await until(() => toasts.some((toast) => toast.message === 'Task made'))

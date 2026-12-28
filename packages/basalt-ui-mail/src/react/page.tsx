@@ -836,6 +836,8 @@ function OpenMail({
         keys
         snoozing={snoozing}
         onSnoozingChange={setSnoozing}
+        // A phone's row has no width for it: there Task sits in More.
+        onTask={!phone && canTask ? () => void makeTask(row) : undefined}
         more={
           <>
             <MoreMenu
@@ -844,7 +846,7 @@ function OpenMail({
               onOpenChange={setMoreOpen}
               onMove={(verdict, label) => onMove(row, verdict, label)}
               onAct={(act) => onAct(row, act)}
-              onTask={canTask ? () => void makeTask(row) : undefined}
+              onTask={phone && canTask ? () => void makeTask(row) : undefined}
               onContext={phone && !reading ? () => setContextOpen(true) : undefined}
               iconOnly={phone}
             />

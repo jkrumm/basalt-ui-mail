@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: On a screen wider than a phone, an open mail shows Task as its own button beside Snooze; it was inside More.
+time: 2026-12-28T10:50:00.000000+01:00
