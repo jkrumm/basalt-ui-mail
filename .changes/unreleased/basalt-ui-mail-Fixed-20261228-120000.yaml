@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: "A recipient field can no longer send to fewer or other people than what stands in it. Typed or pasted address lists are split. A full typed address beats a suggestion you haven't arrowed to or clicked. Escape keeps chosen addresses and typed text. Text that is no address stops every send until corrected or removed."
+time: 2026-12-28T12:00:00.000000+01:00

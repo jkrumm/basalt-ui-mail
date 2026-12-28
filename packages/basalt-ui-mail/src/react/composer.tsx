@@ -33,7 +33,7 @@ import type { DraftMode } from './draft.js'
 import { textToHtml } from './editor-html.js'
 import { newKey } from './key.js'
 import { useMailKey } from './keys.js'
-import { Recipients, parseAddress } from './recipients.js'
+import { Recipients, splitRecipients, withRecipients } from './recipients.js'
 import { trackSend } from './send.js'
 import type { SendOutcome } from './send.js'
 import { addressLine } from './text.js'
@@ -204,6 +204,11 @@ const TOO_LARGE = 'Attachments hold at most 18 MB together'
 
 type Phase = 'editing' | 'sending' | 'unconfirmed'
 
+type RecipientField = 'to' | 'cc' | 'bcc'
+
+/** What stands in each recipient field and is no chip yet. */
+const NOTHING_TYPED: Record<RecipientField, string> = { to: '', cc: '', bcc: '' }
+
 type FieldProps = { value: string; onChange: (value: string) => void }
 
 function FromAccount({ accounts, value, onChange }: FieldProps & { accounts: MailAccount[] }) {
@@ -287,7 +292,9 @@ function ComposerForm({
   const lost = useRef(false)
   const sending = useRef(false)
   const attachFailures = useRef(0)
-  const typed = useRef({ to: '', cc: '', bcc: '' })
+  const [typed, setTyped] = useState(NOTHING_TYPED)
+  // Read by a send at once, before the field is drawn again.
+  const standing = useRef(NOTHING_TYPED)
   const alive = useRef(true)
   const recipientFields = useRef<HTMLDivElement>(null)
 
@@ -439,21 +446,25 @@ function ComposerForm({
     trackSend(source, item, ended)
   }
 
-  /** Takes the addresses still standing as text in a recipient field; answers text that is none. */
+  const write = (field: RecipientField, text: string): void => {
+    standing.current = { ...standing.current, [field]: text }
+    setTyped(standing.current)
+  }
+
+  /** Takes the addresses still standing as text in a recipient field; answers text that is none, which stays. */
   const commitTyped = (): string | undefined => {
+    let refused: string | undefined
     for (const field of ['to', 'cc', 'bcc'] as const) {
-      const text = typed.current[field].trim()
+      const text = standing.current[field].trim()
       if (text === '') continue
-      const parsed = parseAddress(text)
-      // Refused once: the next send goes without it.
-      typed.current[field] = ''
-      if (parsed === null) return text
-      const chosen = latest.current[field]
-      if (!chosen.some((entry) => entry.address === parsed.address)) {
-        change({ [field]: [...chosen, parsed] })
+      const { taken, rest } = splitRecipients(text)
+      if (taken.length > 0) {
+        write(field, rest)
+        change({ [field]: withRecipients(latest.current[field], taken) })
       }
+      if (rest !== '') refused ??= rest
     }
-    return undefined
+    return refused
   }
 
   const attempt = async (): Promise<void> => {
@@ -704,13 +715,14 @@ function ComposerForm({
       ? undefined
       : originalOf(draft.mode, conversation)
   const label = (reply && !expanded && addressed) || 'Message'
-  const recipients = (title: string, field: 'to' | 'cc' | 'bcc'): ReactElement => (
+  const recipients = (title: string, field: RecipientField): ReactElement => (
     <Recipients
       label={title}
       source={source}
       value={draft[field]}
       onChange={(value: Address[]) => change({ [field]: value })}
-      onTyped={(text) => (typed.current[field] = text)}
+      text={typed[field]}
+      onText={(text) => write(field, text)}
       onInvalid={(text) => setNotice(`Not an address: ${text}`)}
     />
   )

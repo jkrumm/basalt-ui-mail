@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { parseAddress } from '../../src/react/recipients.tsx'
+import { parseAddress, splitRecipients } from '../../src/react/recipients.tsx'
 
 describe('a typed recipient', () => {
   test('an address, bare or named, is read', () => {
@@ -9,6 +9,18 @@ describe('a typed recipient', () => {
       name: 'Bob B',
       address: 'bob@example.com',
     })
+  })
+
+  test('a list is cut outside quotes and names', () => {
+    expect(splitRecipients('"Doe; J" <j@x.y>, Roe, Jane <r@x.y>\nnonsense; k@x.y;')).toEqual({
+      taken: [
+        { name: 'Doe; J', address: 'j@x.y' },
+        { name: 'Roe, Jane', address: 'r@x.y' },
+        { name: null, address: 'k@x.y' },
+      ],
+      rest: 'nonsense',
+    })
+    expect(splitRecipients('john@, Bob <b@x.y>').rest).toBe('john@')
   })
 
   test('text that is no address is none', () => {

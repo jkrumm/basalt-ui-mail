@@ -407,10 +407,15 @@ describe('the composer', () => {
       document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`),
     )
     const value = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')
+    // happy-dom hands the native `input` event to no React change handler: it is called as a browser would.
+    const name = Object.keys(input).find((key) => key.startsWith('__reactProps')) ?? ''
+    const props = (input as unknown as Record<string, { onChange?: (event: unknown) => void }>)[
+      name
+    ]
     await act(async () => {
       input.focus()
       value?.set?.call(input, text)
-      input.dispatchEvent(new Event('input', { bubbles: true }))
+      props?.onChange?.({ currentTarget: input, target: input, nativeEvent: new Event('input') })
     })
     return input
   }
