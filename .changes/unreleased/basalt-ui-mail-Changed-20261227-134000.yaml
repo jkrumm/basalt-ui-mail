@@ -1,4 +1,4 @@
 project: basalt-ui-mail
 kind: Changed
-body: 'Needs basalt-ui 3.63.0 or later. A screen reader now hears the full Reading count where the tab shows "99+".'
+body: 'A screen reader now hears the full Reading count where the tab shows "99+".'
 time: 2026-12-27T13:40:00.000000+01:00
