@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import type { ReactElement } from 'react'
 import { act, useState } from 'react'
@@ -220,13 +220,19 @@ describe('search in the mail bar', () => {
     const { source } = await setup()
     const places = hosted(source, { tab: 'inbox' })
     await until(() => listed().length > 0)
-    await typeSearch('c')
-    await typeSearch('co')
-    await typeSearch('contract')
-    await pause(SEARCH_DEBOUNCE_MS / 2)
-    expect(places).toEqual([])
-    await until(() => places.length === 1)
-    expect(places).toEqual([{ tab: 'inbox', query: 'contract' }])
+    // The debounce's timers run on a fake clock that moves only when the test advances it, so a loaded host cannot fire them early.
+    jest.useFakeTimers()
+    try {
+      await typeSearch('c')
+      await typeSearch('co')
+      await typeSearch('contract')
+      await act(async () => jest.advanceTimersByTime(SEARCH_DEBOUNCE_MS / 2))
+      expect(places).toEqual([])
+      await act(async () => jest.advanceTimersByTime(SEARCH_DEBOUNCE_MS / 2))
+      expect(places).toEqual([{ tab: 'inbox', query: 'contract' }])
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   test('Enter and leaving the box commit at once', async () => {
