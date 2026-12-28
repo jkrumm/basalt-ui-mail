@@ -483,4 +483,62 @@ describe('the composer', () => {
     expect(await statuses(source)).toEqual([])
     expect(buttonNamed('Draft')).toBeUndefined()
   })
+
+  test('a save for a draft the source has deleted is saved as new, and Send queues that once', async () => {
+    let vanish = false
+    const { source, conversation, sends } = await setup((memory) => ({
+      draft: {
+        ...memory.draft,
+        save: async (draft) => {
+          if (!vanish || draft.id === undefined) return memory.draft.save(draft)
+          vanish = false
+          await memory.draft.discard(draft.id)
+          throw new MailError('conflict', 'changed elsewhere')
+        },
+      },
+    }))
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await pause(1100)
+    const [first] = await source.draft.list()
+    vanish = true
+    await type(' again')
+    await pause(1100)
+    await press('Send')
+    await until(() => sends.length === 1)
+    const outbox = await source.outbox()
+    expect(outbox).toHaveLength(1)
+    expect(await statuses(source)).toEqual(['queued'])
+    expect(outbox[0]?.draftId).not.toBe(first?.id)
+    expect((await source.draft.get(outbox[0]?.draftId ?? '')).text).toBe('Hello again')
+  })
+
+  test('a save that answers another account changes From', async () => {
+    const { source } = await setup((memory) => ({
+      draft: {
+        ...memory.draft,
+        save: (draft) => memory.draft.save({ ...draft, accountId: 'home' }),
+      },
+    }))
+    open({ source, mode: 'new' })
+    await type('Hello')
+    await pause(1100)
+    await until(() => document.body.textContent?.includes('from robin@example.net'))
+    expect((await source.draft.list())[0]?.accountId).toBe('home')
+  })
+
+  test('a send for a draft the source has deleted saves it as new, and queues it once', async () => {
+    const { source, memory, conversation, sends } = await setup()
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    await pause(1100)
+    const [held] = await source.draft.list()
+    await memory.draft.discard(held?.id ?? '')
+    await press('Send')
+    await until(() => sends.length === 2)
+    const outbox = await source.outbox()
+    expect(await statuses(source)).toEqual(['queued'])
+    expect(outbox[0]?.draftId).not.toBe(held?.id)
+    expect((await source.draft.get(outbox[0]?.draftId ?? '')).text).toBe('Hello')
+  })
 })

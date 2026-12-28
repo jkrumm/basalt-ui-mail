@@ -21,6 +21,7 @@ import { MAX_ATTACHMENT_BYTES, MailError } from '../core/source.js'
 import type { MailSource } from '../core/source.js'
 import type {
   Address,
+  AttachmentUpload,
   Conversation,
   Draft,
   MailAccount,
@@ -40,6 +41,7 @@ import { addressLine } from './text.js'
 const MailEditor = lazy(() => import('./editor.js').then((m) => ({ default: m.MailEditor })))
 
 const AUTOSAVE_MS = 1000
+const CHANGED = 'This draft changed elsewhere'
 
 export type ComposerProps = {
   source: MailSource
@@ -301,21 +303,68 @@ function ComposerForm({
     if (alive.current) setDraft(next)
   }
 
-  /** Takes what the source set on a write, and keeps what was typed since. */
-  const take = (saved: SavedDraft, attachments = false): void => {
+  /**
+   * Takes what the source set on a write, and keeps what was typed since. The account is the source's answer, unless
+   * the owner has picked another one since the write was sent.
+   */
+  const take = (sent: Draft, saved: SavedDraft, attachments = false): void => {
+    const current = latest.current
     show({
-      ...latest.current,
+      ...current,
       id: saved.id,
       version: saved.version,
+      accountId: current.accountId === sent.accountId ? saved.accountId : current.accountId,
       ...(attachments ? { attachments: saved.attachments } : {}),
     })
+  }
+
+  /**
+   * Whether the source no longer holds the draft a write was for: it was deleted, not changed. A draft still there is
+   * the owner's to keep apart, so its error stands.
+   */
+  const vanished = async (error: unknown, id: string | undefined): Promise<boolean> => {
+    if (id === undefined || (codeOf(error) !== 'conflict' && codeOf(error) !== 'not-found'))
+      return false
+    try {
+      await source.draft.get(id)
+      return false
+    } catch (read) {
+      if (codeOf(read) === 'not-found') return true
+      throw read
+    }
+  }
+
+  /** Saves the typed text as a new draft: the held one is gone, or the owner keeps this text apart from it. */
+  const saveAsNew = async (): Promise<void> => {
+    const next: Draft = { ...latest.current }
+    delete next.id
+    delete next.version
+    const saved = await source.draft.save(next)
+    take(next, saved, true)
+    const lost = next.attachments.filter(
+      (file) => !saved.attachments.some((item) => item.id === file.id),
+    )
+    if (lost.length > 0) {
+      setNotice(`Not carried over: ${lost.map((file) => file.name).join(', ')}. Attach again.`)
+    }
+  }
+
+  /** Writes the held draft; where the source no longer holds it, the text is saved again as a new draft. */
+  const saveHeld = async (): Promise<void> => {
+    const sent = latest.current
+    try {
+      take(sent, await source.draft.save(sent))
+    } catch (error) {
+      if (!(await vanished(error, sent.id))) throw error
+      await saveAsNew()
+    }
   }
 
   const persist = async (): Promise<void> => {
     if (!dirty.current) return
     dirty.current = false
     try {
-      take(await source.draft.save(latest.current))
+      await saveHeld()
     } catch (error) {
       dirty.current = true
       throw error
@@ -323,8 +372,7 @@ function ComposerForm({
   }
 
   const unsaved = (error: unknown): void => {
-    const message =
-      codeOf(error) === 'conflict' ? 'This draft changed elsewhere' : 'Draft not saved'
+    const message = codeOf(error) === 'conflict' ? CHANGED : 'Draft not saved'
     if (alive.current) setNotice(message)
     else notify('error', { message })
   }
@@ -354,7 +402,8 @@ function ComposerForm({
     const { id } = latest.current
     if (id === undefined) return
     try {
-      take(await source.draft.get(id))
+      const sent = latest.current
+      take(sent, await source.draft.get(id))
     } catch (error) {
       if (codeOf(error) !== 'not-found') return
       const next = { ...latest.current }
@@ -450,19 +499,39 @@ function ComposerForm({
     if (id === undefined || version === undefined) return
     intent.current ??= newKey()
     const key = intent.current
-    const request = async (): Promise<OutboxItem> => {
+    const sendHeld = async (sendKey: string): Promise<OutboxItem> => {
+      const current = latest.current
+      if (current.id === undefined || current.version === undefined) {
+        throw new MailError('invalid', 'the draft is not saved')
+      }
       try {
-        return await source.send(id, version, key)
+        return await source.send(current.id, current.version, sendKey)
       } catch (error) {
         if (codeOf(error) === 'unavailable') lost.current = true
         throw error
       }
     }
+    // A draft the source no longer holds is saved again as new, and that one is sent under a new key: the refused
+    // send queued nothing.
+    const request = async (sendKey: string): Promise<OutboxItem> => {
+      const refused = latest.current.id
+      try {
+        return await sendHeld(sendKey)
+      } catch (error) {
+        if (!(await vanished(error, refused))) throw error
+        // Through the queue, behind a write in flight: a save that already rescued this draft is not saved again.
+        await queue(async () => {
+          if (latest.current.id === refused) await saveAsNew()
+        })
+        intent.current = newKey()
+        return sendHeld(intent.current)
+      }
+    }
     try {
-      track(await request())
+      track(await request(key))
     } catch (error) {
       if (codeOf(error) !== 'session-required' || !(await unlock?.())) throw error
-      track(await request())
+      track(await request(key))
     }
   }
 
@@ -479,12 +548,26 @@ function ComposerForm({
     } catch (error) {
       const code = codeOf(error)
       if (code === 'session-required') setNotice('Unlock to send')
-      else if (code === 'conflict') setNotice('This draft changed elsewhere')
+      else if (code === 'conflict') setNotice(CHANGED)
       else if (code === 'unavailable') setNotice('No answer. Send again: it goes out once')
       else setNotice(error instanceof Error ? error.message : 'Not sent')
     } finally {
       sending.current = false
       setBusy(false)
+    }
+  }
+
+  /** Adds one file to the held draft; a draft the source no longer holds is saved again as new first. */
+  const addFile = async (file: AttachmentUpload): Promise<void> => {
+    const sent = latest.current
+    if (sent.id === undefined) return
+    try {
+      take(sent, await source.attachment.add(sent.id, file), true)
+    } catch (error) {
+      if (!(await vanished(error, sent.id))) throw error
+      await saveAsNew()
+      const again = latest.current
+      if (again.id !== undefined) take(again, await source.attachment.add(again.id, file), true)
     }
   }
 
@@ -498,16 +581,14 @@ function ComposerForm({
     void queue(async () => {
       if (latest.current.id === undefined) dirty.current = true
       await persist()
-      const { id } = latest.current
-      if (id === undefined) return
       for (const file of files) {
         const bytes = new Uint8Array(await file.arrayBuffer())
         const type = file.type || 'application/octet-stream'
-        take(await source.attachment.add(id, { name: file.name, type, bytes }), true)
+        await addFile({ name: file.name, type, bytes })
       }
-    }).catch(() => {
+    }).catch((error: unknown) => {
       attachFailures.current += 1
-      setNotice('Attachment not added')
+      setNotice(codeOf(error) === 'conflict' ? CHANGED : 'Attachment not added')
     })
   }
 
@@ -517,7 +598,10 @@ function ComposerForm({
       if (latest.current.id === undefined) dirty.current = true
       await persist()
       const { id } = latest.current
-      if (id !== undefined) take(await source.attachment.remove(id, attachmentId), true)
+      if (id !== undefined) {
+        const sent = latest.current
+        take(sent, await source.attachment.remove(id, attachmentId), true)
+      }
     }).catch(() => setNotice('Attachment not removed'))
   }
 
@@ -536,6 +620,12 @@ function ComposerForm({
       }
       setNotice('Draft not discarded')
     })
+  }
+
+  /** The owner keeps the typed text apart from a draft that changed elsewhere: it is saved as a new draft. */
+  const keepApart = (): void => {
+    setNotice(null)
+    void queue(saveAsNew).catch(unsaved)
   }
 
   const empty = draft.text === ''
@@ -721,6 +811,11 @@ function ComposerForm({
         <p role="status" className="m-0 text-sm text-foreground">
           {notice}
         </p>
+      )}
+      {notice === CHANGED && (
+        <Button size="sm" variant="secondary" className="self-start" onClick={keepApart}>
+          Save as new draft
+        </Button>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
