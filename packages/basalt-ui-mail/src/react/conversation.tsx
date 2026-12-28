@@ -17,7 +17,8 @@ import { Badge } from 'basalt-ui/ui/badge'
 import { Button } from 'basalt-ui/ui/button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from 'basalt-ui/ui/menu'
 import { Tooltip } from 'basalt-ui/ui/tooltip'
-import type { Attachment, Conversation, Insight, Message } from '../core/types.js'
+import type { Attachment, Conversation, Insight, MailAccount, Message } from '../core/types.js'
+import { recipientsOf } from './draft.js'
 import { HtmlFrame } from './html-frame.js'
 import type { HtmlFrameProps } from './html-frame.js'
 import { keyed } from './keys.js'
@@ -31,8 +32,8 @@ type MailAttachment = NonNullable<MailMessage['attachments']>[number]
 
 export type ConversationViewProps = {
   conversation: Conversation
-  /** The owner's address, left out of the reply-all count. Omit it and every address on the latest mail counts. */
-  me?: string | null | undefined
+  /** The owner's accounts, left out of the reply-all recipients as the draft leaves them out. Omit it and none is left out. */
+  accounts?: readonly MailAccount[] | undefined
   /** Omit it and there is no Reply: a mail that is only read. */
   onReply?: ((mode: ReplyMode) => void) | undefined
   /** Omit it and the action is absent: the mail is done already. */
@@ -78,19 +79,16 @@ function tagOf(
   return null
 }
 
-/** Addresses on the latest mail that are neither the other side nor the owner. */
-function othersOn(conversation: Conversation, me: string | null | undefined): number {
-  const last = conversation.messages.at(-1)
-  if (last === undefined) return 0
-  const left = new Set(
-    [conversation.row.from.address, me ?? ''].map((address) => address.toLowerCase()),
+/** Reply all adds an address the plain reply to the same mail does not reach: it is worth offering. */
+function replyAllAddsSomeone(
+  conversation: Conversation,
+  accounts: readonly MailAccount[],
+): boolean {
+  const reply = new Set(
+    recipientsOf('reply', conversation, accounts).to.map((entry) => entry.address.toLowerCase()),
   )
-  const others = new Set(
-    [...last.to, ...last.cc]
-      .map((entry) => entry.address.toLowerCase())
-      .filter((address) => !left.has(address)),
-  )
-  return others.size
+  const all = recipientsOf('replyAll', conversation, accounts)
+  return [...all.to, ...all.cc].some((entry) => !reply.has(entry.address.toLowerCase()))
 }
 
 /** The extension, upper-cased, as a file's kind; FILE where it has none. */
@@ -221,7 +219,7 @@ function Chevron(): ReactElement {
 
 export function ConversationView({
   conversation,
-  me,
+  accounts = [],
   onReply,
   onDone,
   onSnooze,
@@ -288,7 +286,7 @@ export function ConversationView({
                 </span>
               </Tooltip>
               <MenuContent>
-                {othersOn(conversation, me) > 1 && (
+                {replyAllAddsSomeone(conversation, accounts) && (
                   <MenuItem onClick={() => onReply('replyAll')}>Reply all</MenuItem>
                 )}
                 <MenuItem onClick={() => onReply('forward')}>Forward</MenuItem>

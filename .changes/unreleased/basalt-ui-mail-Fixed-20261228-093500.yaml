@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: Reply all shows in the Reply options menu when its reply would reach an address the plain reply does not, so a mail with one Cc offers it. The menu uses the same recipients as the draft it opens.
+time: 2026-12-28T09:35:00.000000+01:00

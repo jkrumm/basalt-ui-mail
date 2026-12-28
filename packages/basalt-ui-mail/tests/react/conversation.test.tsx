@@ -1,3 +1,5 @@
+// First: the window stands before the react imports below, so the menu draws.
+import { restoreDom } from '../setup/dom.ts'
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import type { ReactElement } from 'react'
@@ -5,7 +7,14 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 
-import type { Conversation, ConversationRow, Link, Message, Sender } from '../../src/core/index.ts'
+import type {
+  Conversation,
+  ConversationRow,
+  Link,
+  MailAccount,
+  Message,
+  Sender,
+} from '../../src/core/index.ts'
 import { ContextColumn, ConversationView } from '../../src/react/index.ts'
 import type { ContextColumnProps } from '../../src/react/index.ts'
 import { SnoozeChoices, presetsAt } from '../../src/react/snooze.tsx'
@@ -42,6 +51,7 @@ afterAll(() => {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor)
     else Reflect.deleteProperty(globalThis, key)
   }
+  restoreDom()
 })
 
 let root: Root | undefined
@@ -239,6 +249,82 @@ describe('the snooze presets on a fixed clock', () => {
     act(() => buttonNamed(node, 'Tomorrow 08:00')?.click())
     expect(onSnooze.mock.calls[0]?.[0]).toBe(new Date(2026, 11, 25, 8, 0).toISOString())
     expect(onDone).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the reply options', () => {
+  const owner = 'owner@example.com'
+  const cc = { name: null, address: 'front.desk@example.org' }
+  const bob = { name: null, address: 'bob@example.org' }
+  const second = 'robin2@example.com'
+  const accountAt = (address: string): MailAccount => ({
+    id: address,
+    address,
+    health: 'ok',
+    syncedAt: null,
+  })
+
+  async function replyItems(
+    messages: Message[],
+    accounts: readonly MailAccount[] = [accountAt(owner)],
+  ): Promise<string[]> {
+    mount(view({ conversation: conversation(messages), accounts }))
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="Reply options"]')?.click(),
+    )
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(textOf)
+  }
+
+  test('Reply all shows when a third address is on the latest mail', async () => {
+    const items = await replyItems([
+      message('m1', { to: [{ name: null, address: owner }], cc: [cc] }),
+    ])
+    expect(items).toContain('Reply all')
+    expect(items).toContain('Forward')
+  })
+
+  test('Reply all follows the mail it answers, not a later one from the owner', async () => {
+    const items = await replyItems([
+      message('m1', { to: [{ name: null, address: owner }] }),
+      message('m2', {
+        from: { name: null, address: owner },
+        to: [{ name: null, address: 'anna@example.com' }],
+        cc: [cc],
+        outgoing: true,
+      }),
+    ])
+    expect(items).not.toContain('Reply all')
+  })
+
+  test('Reply all shows for a Cc the owner wrote to after the mail it answers', async () => {
+    const items = await replyItems([
+      message('m1', { to: [{ name: null, address: owner }], cc: [bob] }),
+      message('m2', {
+        from: { name: null, address: owner },
+        to: [{ name: null, address: bob.address }],
+        outgoing: true,
+      }),
+    ])
+    expect(items).toContain('Reply all')
+  })
+
+  test('Reply all leaves out another account of the owner', async () => {
+    const items = await replyItems(
+      [
+        message('m1', {
+          to: [{ name: null, address: owner }],
+          cc: [{ name: null, address: second }],
+        }),
+      ],
+      [accountAt(owner), accountAt(second)],
+    )
+    expect(items).not.toContain('Reply all')
+  })
+
+  test('Reply all does not show when only the sender and the owner are on the mail', async () => {
+    const items = await replyItems([message('m1', { to: [{ name: null, address: owner }] })])
+    expect(items).not.toContain('Reply all')
+    expect(items).toContain('Forward')
   })
 })
 

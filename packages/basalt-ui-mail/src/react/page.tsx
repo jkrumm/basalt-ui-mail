@@ -822,7 +822,7 @@ function OpenMail({
       <ConversationView
         conversation={conversation}
         headingLevel={2}
-        me={accounts?.find((account) => account.id === row.accountId)?.address}
+        accounts={accounts}
         onReply={reading ? undefined : reply}
         onDone={canDone && !reading ? () => onDone(row) : undefined}
         onSnooze={row.state === null ? undefined : (until) => onSnooze(row, until)}
