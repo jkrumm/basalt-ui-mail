@@ -147,7 +147,8 @@ async function setup(over: (source: MailSource) => Partial<MailSource> = () => (
   let ahead = 0
   let unlocked = true
   const memory = createMemorySource({
-    data: seedMail({ now: new Date() }),
+    // These count the drafts they make themselves.
+    data: { ...seedMail({ now: new Date() }), drafts: [] },
     now: () => Date.now() + ahead,
     session: () => unlocked,
   })

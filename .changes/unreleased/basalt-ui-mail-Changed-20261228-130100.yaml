@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: "Write opens an empty mail every time. It no longer continues the newest unsent new mail, which is now in the Drafts tab."
+time: 2026-12-28T13:01:00.000000+01:00

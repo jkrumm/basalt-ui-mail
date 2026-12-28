@@ -9,18 +9,20 @@ import { notify } from 'basalt-ui'
 import type { QueryStateLike } from 'basalt-ui/cards'
 import { combineQueries, shotState } from 'basalt-ui/data'
 import type { ConversationPage, MailSource } from '../core/source.js'
-import type { Action, ConversationRow, Link, Sender } from '../core/types.js'
+import type { Action, ConversationRow, Link, SavedDraft, Sender } from '../core/types.js'
 import { MAIL, listQuery } from '../queries/index.js'
 import type { Listing } from '../queries/index.js'
+import { holdDraft } from './composer.js'
+import { lostNotice } from './draft.js'
 import { newKey } from './key.js'
 import { ROUTE } from './screener.js'
 import type { Route } from './screener.js'
 import type { Verdict } from './more.js'
 
-export type MailTab = 'inbox' | 'waiting' | 'snoozed' | 'reading' | 'done'
+export type MailTab = 'inbox' | 'waiting' | 'snoozed' | 'drafts' | 'reading' | 'done'
 
 /** What a tab shows: one list, or for the inbox two, the second below the whole of the first. */
-const LISTINGS: Record<MailTab, readonly [Listing, Listing?]> = {
+const LISTINGS: Record<Exclude<MailTab, 'drafts'>, readonly [Listing, Listing?]> = {
   inbox: [{ state: 'todo' }, { state: 'new' }],
   waiting: [{ state: 'waiting' }],
   snoozed: [{ state: 'snoozed' }],
@@ -33,6 +35,8 @@ const SEARCHING: readonly [Listing] = [{}]
 
 /** Whether a tab lists a mail of this lane and state. */
 export function lists(tab: MailTab, row: Pick<ConversationRow, 'lane' | 'state'>): boolean {
+  // Drafts lists unsent mail, which no conversation row is.
+  if (tab === 'drafts') return false
   return LISTINGS[tab].some(
     (listing) =>
       listing !== undefined &&
@@ -51,6 +55,7 @@ export function useWatch(source: MailSource): void {
           predicate: ({ queryKey: [, kind, id] }) =>
             ids === null ||
             kind === 'list' ||
+            kind === 'drafts' ||
             kind === 'outbox' ||
             (kind === 'conversation' && ids.includes(id as string)),
         })
@@ -72,7 +77,8 @@ const MORE = 'mail-more'
 /** The rows of a tab. The second list shows only once the first is loaded to its end, so no row lands above another. */
 export function useFeed(source: MailSource, tab: MailTab, query: string | undefined): Feed {
   const searching = query !== undefined && query.trim() !== ''
-  const [one, two] = searching ? SEARCHING : LISTINGS[tab]
+  // Drafts has no list of conversations: the inbox is read on, for the counts its answer carries.
+  const [one, two] = searching ? SEARCHING : LISTINGS[tab === 'drafts' ? 'inbox' : tab]
   const search = searching ? { query } : {}
   const first = useInfiniteQuery(listQuery(source, { ...one, ...search }))
   const second = useInfiniteQuery({
@@ -131,6 +137,8 @@ export type MailWrites = {
   /** Takes back the last settled write; false where there is none. */
   undoLast: () => boolean
   read: (id: string) => void
+  /** Discards an unsent draft and offers Undo, which saves its content again; false where it was not discarded. */
+  discard: (draft: SavedDraft) => Promise<boolean>
   task: ((row: ConversationRow) => Promise<void>) | undefined
   /** Sets where a sender's mail goes, and offers Undo back to `previous`. */
   route: (address: string, route: Route, previous: Sender['route']) => Promise<void>
@@ -180,7 +188,57 @@ export function useWrites(
     }
   }
 
+  /** The toast of the newest write; it and the key `z` share one way back, which runs once. */
+  const offer = (write: number, message: string, back: () => Promise<void>): void => {
+    const key = `mail-act-${write}`
+    let undone = false
+    const revert = async (): Promise<void> => {
+      if (undone) return
+      undone = true
+      if (last.current === revert) last.current = null
+      notify.dismiss(key)
+      try {
+        await back()
+      } catch {
+        notify('error', { message: 'Could not undo' })
+      }
+    }
+    if (write === writes.current) last.current = revert
+    notify('success', { message, key, undo: { revert } })
+  }
+
+  const refreshDrafts = (): Promise<void> =>
+    client.invalidateQueries({ queryKey: [MAIL, 'drafts'] })
+
   return {
+    discard: async (draft) => {
+      writes.current += 1
+      const write = writes.current
+      last.current = null
+      // What an open composer has not saved yet goes first, and Undo brings that back too.
+      const composer = holdDraft(source, draft.id)
+      let held: SavedDraft
+      try {
+        await composer?.written
+        held = await source.draft.get(draft.id)
+        await source.draft.discard(draft.id)
+      } catch {
+        composer?.release()
+        notify('error', { message: 'Draft not discarded' })
+        return false
+      }
+      offer(write, 'Draft discarded', async () => {
+        const { id: _id, version: _version, updatedAt: _updatedAt, ...content } = held
+        const saved = await source.draft.save(content)
+        const message = lostNotice(content, saved)
+        if (message !== undefined) notify('error', { message })
+        await refreshDrafts()
+      })
+      // The list reads again on its own: the pane must not wait for that.
+      void refreshDrafts()
+      return true
+    },
+
     settle: async (row, change, toast, { leaves, onUndone }) => {
       writes.current += 1
       const write = writes.current
@@ -191,23 +249,10 @@ export function useWrites(
           'type' in change
             ? await source.act([row.id], change, newKey())
             : await source.classify([row.id], change, newKey())
-        const key = `mail-act-${write}`
-        // The toast and the key `z` share one way back, which runs once.
-        let undone = false
-        const revert = async (): Promise<void> => {
-          if (undone) return
-          undone = true
-          if (last.current === revert) last.current = null
-          notify.dismiss(key)
-          try {
-            await source.undo(undo)
-            onUndone()
-          } catch {
-            notify('error', { message: 'Could not undo' })
-          }
-        }
-        if (write === writes.current) last.current = revert
-        notify('success', { message: toast.done, key, undo: { revert } })
+        offer(write, toast.done, async () => {
+          await source.undo(undo)
+          onUndone()
+        })
       } catch {
         notify('error', { message: toast.failed })
         await client.invalidateQueries({ queryKey: [MAIL] })

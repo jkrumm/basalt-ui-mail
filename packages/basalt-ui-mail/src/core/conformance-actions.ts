@@ -330,6 +330,7 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
     'draft',
     async ({ source }) => {
       const saved = await source.draft.save(reply())
+      check(!Number.isNaN(Date.parse(saved.updatedAt)), 'a saved draft says when it was changed')
       equal(await source.draft.get(saved.id), saved, 'get')
       equal((await source.conversation('hello')).draftId, saved.id, 'draftId')
       const changed = await source.draft.save({ ...saved, text: 'Friday works.' })

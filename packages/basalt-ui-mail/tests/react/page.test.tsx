@@ -8,7 +8,7 @@ import { notify } from 'basalt-ui'
 import { ToastHost } from 'basalt-ui/page'
 
 import { MailError, createMemorySource } from '../../src/core/index.ts'
-import type { ConversationRow, MailSource, OutboxItem } from '../../src/core/index.ts'
+import type { ConversationRow, Draft, MailSource, OutboxItem } from '../../src/core/index.ts'
 import { MailPage } from '../../src/react/index.ts'
 import type { MailLocation, MailPageProps } from '../../src/react/index.ts'
 import { seedMail } from '../../src/seed/index.ts'
@@ -211,6 +211,49 @@ const doneOnRow = async (): Promise<void> => {
 
 const tabs = (): string[] => [...document.querySelectorAll('[role="tab"]')].map(textOf)
 
+const saveNew = (memory: MailSource, over: Partial<Draft> = {}) =>
+  memory.draft.save({
+    accountId: 'work',
+    conversationId: null,
+    mode: 'new',
+    to: [{ name: 'Vera', address: 'vera@example.com' }],
+    cc: [],
+    bcc: [],
+    subject: 'The ladders',
+    text: 'Can you bring one?',
+    html: null,
+    attachments: [],
+    ...over,
+  })
+
+type EditorHandle = { commands: { insertContent: (text: string) => void } }
+
+const openTab = async (label: string): Promise<void> => {
+  const tab = await until(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((entry) =>
+      textOf(entry).startsWith(label),
+    ),
+  )
+  await act(async () => tab.click())
+}
+
+const openRow = async (id: string): Promise<void> => {
+  const row = await until(() => document.querySelector<HTMLElement>(`[data-mail-open="${id}"]`))
+  await act(async () => row.click())
+}
+
+const discardRow = async (id: string): Promise<void> => {
+  const button = await until(() =>
+    document
+      .querySelector(`[data-mail-open="${id}"]`)
+      ?.closest('[data-slot="mail-row"]')
+      ?.querySelector<HTMLButtonElement>('button[aria-label="Discard"]'),
+  )
+  await act(async () => button.click())
+}
+
+const subjectField = () => document.querySelector<HTMLInputElement>('input[aria-label="Subject"]')
+
 describe('the mail page', () => {
   test('the tabs count what waits, and Done has no count', async () => {
     const { source, counts } = await setup()
@@ -221,6 +264,7 @@ describe('the mail page', () => {
       `Inbox${states.todo + states.new}`,
       `Waiting${states.waiting}`,
       `Snoozed${states.snoozed}`,
+      'Drafts3',
       `Reading${unread.reading}`,
       'Done',
     ])
@@ -627,6 +671,176 @@ describe('the mail page', () => {
     await opened(row)
     await until(() => document.querySelector('.ProseMirror')?.textContent === 'Yes, gladly')
     expect(asked).toBe(1)
+  })
+
+  test('Write starts empty, and the mail left unsent is in Drafts, opened with what it holds', async () => {
+    const { source, memory } = await setup()
+    const draft = await saveNew(memory)
+    open({ source })
+    await press('Write')
+    await until(() => textOf(document.body).includes('New mail'))
+    const subjectBox = await until(subjectField)
+    expect(subjectBox.value).toBe('')
+    expect((await until(() => document.querySelector('.ProseMirror'))).textContent).toBe('')
+    expect(textOf(document.querySelector('[data-slot="composer"]')!)).not.toContain('Vera')
+
+    await openTab('Drafts')
+    await until(() => listed()[0] === draft.id)
+    // The account address arrives with its own read.
+    const row = () => textOf(document.querySelector('[data-slot="mail-row"]')!)
+    await until(() => row().includes('robin@example.com'))
+    for (const part of ['Vera', 'The ladders', 'Can you bring one?']) {
+      expect(row()).toContain(part)
+    }
+    await openRow(draft.id)
+    await until(() => subjectField()?.value === 'The ladders')
+    await until(() => document.querySelector('.ProseMirror')?.textContent === 'Can you bring one?')
+  })
+
+  test('Write over a mail being written starts another, and keeps the first as a draft', async () => {
+    const { source, memory } = await setup()
+    const draft = await saveNew(memory)
+    open({ source })
+    await openTab('Drafts')
+    await openRow(draft.id)
+    await until(() => subjectField()?.value === 'The ladders')
+    await press('Write')
+    await until(() => subjectField()?.value === '')
+    expect((await memory.draft.list()).map(({ id }) => id)).toContain(draft.id)
+  })
+
+  test('Discard on a draft row closes it, and Undo saves its content again', async () => {
+    const { source, memory } = await setup()
+    const draft = await saveNew(memory)
+    open({ source })
+    await openTab('Drafts')
+    await openRow(draft.id)
+    await until(() => subjectField()?.value === 'The ladders')
+    await discardRow(draft.id)
+    await until(() => !listed().includes(draft.id))
+    expect(subjectField()).toBeNull()
+    await undo('Draft discarded')
+    await until(() => textOf(document.body).includes('Can you bring one?'))
+    const [again] = await memory.draft.list()
+    expect(again).toMatchObject({ subject: 'The ladders', text: draft.text, to: draft.to })
+    expect(listed()).toContain(again!.id)
+  })
+
+  test('Discard right after typing leaves no second draft, and Undo keeps what was typed', async () => {
+    const { source, memory } = await setup()
+    const draft = await saveNew(memory)
+    open({ source })
+    await openTab('Drafts')
+    await openRow(draft.id)
+    const box = await until(() => document.querySelector('.ProseMirror'))
+    const { commands } = (box as unknown as { editor: EditorHandle }).editor
+    await act(async () => commands.insertContent(' Thanks.'))
+    await discardRow(draft.id)
+    // The composer is gone: a second copy would show by now.
+    await pause(50)
+    expect((await memory.draft.list()).filter((held) => held.subject === 'The ladders')).toEqual([])
+    await undo('Draft discarded')
+    const again = (await memory.draft.list()).filter((held) => held.subject === 'The ladders')
+    expect(again).toHaveLength(1)
+    expect(again[0]!.text).toContain('Thanks.')
+  })
+
+  test('a draft whose typed text cannot be saved is not discarded', async () => {
+    let refuse = false
+    const { source, memory } = await setup((held) => ({
+      draft: {
+        ...held.draft,
+        save: async (draft) => {
+          if (refuse) throw new MailError('conflict', 'changed elsewhere')
+          return held.draft.save(draft)
+        },
+      },
+    }))
+    const draft = await saveNew(memory)
+    open({ source })
+    await openTab('Drafts')
+    await openRow(draft.id)
+    const box = await until(() => document.querySelector('.ProseMirror'))
+    const { commands } = (box as unknown as { editor: EditorHandle }).editor
+    refuse = true
+    await act(async () => commands.insertContent(' Thanks.'))
+    await discardRow(draft.id)
+    await until(() => toasts.some((toast) => toast.message === 'Draft not discarded'))
+    // The text that could not be saved is still in front of the owner.
+    expect(document.querySelector('.ProseMirror')?.textContent).toContain('Thanks.')
+    expect((await memory.draft.list()).map(({ id }) => id)).toContain(draft.id)
+  })
+
+  test('nothing typed while a discard is under way brings the draft back', async () => {
+    let answer = (): void => {}
+    const answered = new Promise<void>((done) => (answer = done))
+    const { source, memory } = await setup((held) => ({
+      draft: {
+        ...held.draft,
+        discard: async (id) => {
+          await answered
+          return held.draft.discard(id)
+        },
+      },
+    }))
+    const draft = await saveNew(memory)
+    open({ source })
+    await openTab('Drafts')
+    await openRow(draft.id)
+    const box = await until(() => document.querySelector('.ProseMirror'))
+    const { commands } = (box as unknown as { editor: EditorHandle }).editor
+    await discardRow(draft.id)
+    expect(document.querySelector('[data-slot="composer"]')?.hasAttribute('inert')).toBe(true)
+    await act(async () => commands.insertContent(' Thanks.'))
+    await act(async () => answer())
+    await until(() => subjectField() === null)
+    await pause(50)
+    expect((await memory.draft.list()).filter((held) => held.subject === 'The ladders')).toEqual([])
+  })
+
+  test('a reply draft opens in its conversation', async () => {
+    const { source, memory, todo } = await setup()
+    const row = at(todo, 0)
+    const draft = await saveNew(memory, { conversationId: row.id, mode: 'reply' })
+    open({ source })
+    await openTab('Drafts')
+    await openRow(draft.id)
+    await opened(row)
+    await until(
+      () => document.querySelector(`${MAIL} .ProseMirror`)?.textContent === 'Can you bring one?',
+    )
+  })
+
+  test('locked drafts offer Unlock, then list', async () => {
+    let locked = true
+    const { source } = await setup((memory) => ({
+      draft: {
+        ...memory.draft,
+        list: async () => {
+          if (locked) throw new MailError('session-required', 'unlock to read')
+          return memory.draft.list()
+        },
+      },
+    }))
+    open({ source, unlock: async () => !(locked = false) })
+    await openTab('Drafts')
+    await until(() => textOf(document.body).includes('The drafts are locked'))
+    expect(textOf(document.body)).not.toContain('No drafts.')
+    await press('Unlock')
+    await until(() => listed().length === 3)
+  })
+
+  test('drafts that could not be read are not shown as empty', async () => {
+    const { source } = await setup((memory) => ({
+      draft: {
+        ...memory.draft,
+        list: () => Promise.reject(new MailError('invalid', 'broken')),
+      },
+    }))
+    open({ source })
+    await openTab('Drafts')
+    await until(() => textOf(document.body).includes('The drafts could not be read'))
+    expect(textOf(document.body)).not.toContain('No drafts.')
   })
 
   test('a mail that is gone says so', async () => {

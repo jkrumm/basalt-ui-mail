@@ -1,3 +1,3 @@
-# Writing and sending mail
+# A Drafts tab, and Write starts empty
 
-This release makes writing and sending mail safer: a recipient field sends to what stands in it or stops the send, and a mail being written is kept when its saved draft is gone. If you implement `MailSource`, a draft save with another account must move the draft there; the conformance suite tests it.
+Unsent mail now has its own Drafts tab, and Write always starts an empty mail. If you embed the client, you have two things to adapt: `MailTab` gains `"drafts"`, and a `MailSource` of your own must answer `updatedAt` on every saved draft.

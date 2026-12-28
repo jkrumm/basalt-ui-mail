@@ -44,6 +44,10 @@ export const listsQuery = (source: MailSource) =>
 export const accountsQuery = (source: MailSource) =>
   queryOptions({ queryKey: [MAIL, 'accounts'], queryFn: () => source.accounts() })
 
+/** The unsent drafts, the last changed first. */
+export const draftsQuery = (source: MailSource) =>
+  queryOptions({ queryKey: [MAIL, 'drafts'], queryFn: () => source.draft.list() })
+
 /** Null where the source knows no such sender. */
 export const senderQuery = (source: MailSource, address: string) =>
   queryOptions({

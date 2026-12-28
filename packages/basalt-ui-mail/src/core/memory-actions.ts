@@ -115,7 +115,10 @@ export function createMemoryWrites({ data, now, session, outcome }: MemoryState)
   /** The answer of each keyed write. */
   const answers = new Map<string, unknown>()
   const undos = new Map<string, () => void>()
-  const drafts = new Map<string, SavedDraft>()
+  // Held oldest first, as `keep` leaves them: the data names the newest first.
+  const drafts = new Map<string, SavedDraft>(
+    (data.drafts ?? []).toReversed().map((draft) => [draft.id, draft]),
+  )
   const outbox: { item: OutboxItem; draft: SavedDraft }[] = []
   let serial = 0
 
@@ -364,11 +367,12 @@ export function createMemoryWrites({ data, now, session, outcome }: MemoryState)
   }
 
   /** Stores a draft as the newest one and answers a copy. */
-  const keep = (draft: SavedDraft): SavedDraft => {
-    drafts.delete(draft.id)
-    drafts.set(draft.id, draft)
-    report(draft.conversationId === null ? null : [draft.conversationId])
-    return clone(draft)
+  const keep = (draft: Omit<SavedDraft, 'updatedAt'>): SavedDraft => {
+    const held = { ...draft, updatedAt: new Date(now()).toISOString() }
+    drafts.delete(held.id)
+    drafts.set(held.id, held)
+    report(held.conversationId === null ? null : [held.conversationId])
+    return clone(held)
   }
 
   const queuedDrafts = (): Set<string> =>

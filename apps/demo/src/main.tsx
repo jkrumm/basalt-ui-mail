@@ -27,6 +27,8 @@ const LISTED: Record<MailTab, ListOptions[]> = {
   inbox: [{ state: 'todo' }, { state: 'new' }],
   waiting: [{ state: 'waiting' }],
   snoozed: [{ state: 'snoozed' }],
+  // Unsent mail, not conversations: there is no first one to open.
+  drafts: [],
   reading: [{ lane: 'reading' }],
   done: [{ state: 'done' }],
 }

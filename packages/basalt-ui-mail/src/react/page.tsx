@@ -29,11 +29,19 @@ import { Sheet, SheetContent, SheetTrigger } from 'basalt-ui/ui/sheet'
 import { Skeleton } from 'basalt-ui/ui/skeleton'
 import { MailError } from '../core/source.js'
 import type { MailSource } from '../core/source.js'
-import type { Action, Conversation, ConversationRow, Draft, OutboxItem } from '../core/types.js'
+import type {
+  Action,
+  Conversation,
+  ConversationRow,
+  Draft,
+  OutboxItem,
+  SavedDraft,
+} from '../core/types.js'
 import {
   accountsQuery,
   conversationQuery,
   countsQuery,
+  draftsQuery,
   listsQuery,
   senderQuery,
   stuckQuery,
@@ -42,6 +50,7 @@ import { Composer } from './composer.js'
 import { ContextColumn } from './context.js'
 import { ConversationView } from './conversation.js'
 import type { ReplyMode } from './conversation.js'
+import { DraftList } from './drafts.js'
 import { HelpSheet } from './help.js'
 import { keyOrigin, useMailKey } from './keys.js'
 import { ConversationList } from './list.js'
@@ -92,6 +101,7 @@ const TABS: { value: MailTab; label: string; empty: string }[] = [
   { value: 'inbox', label: 'Inbox', empty: 'Nothing to do.' },
   { value: 'waiting', label: 'Waiting', empty: 'Nobody owes you an answer.' },
   { value: 'snoozed', label: 'Snoozed', empty: 'Nothing snoozed.' },
+  { value: 'drafts', label: 'Drafts', empty: 'No drafts.' },
   {
     value: 'reading',
     label: 'Reading',
@@ -132,7 +142,7 @@ export function MailPage(props: MailPageProps): ReactElement {
 }
 
 /** What the mail pane holds in place of the open mail: a new mail, or a saved draft opened by hand. */
-type Writing = { draftId?: string | undefined }
+type Writing = { draftId?: string | undefined; round?: number | undefined }
 
 const samePlace = (a: MailLocation, b: MailLocation): boolean =>
   a.tab === b.tab && a.conversation === b.conversation && (a.query ?? '') === (b.query ?? '')
@@ -197,7 +207,12 @@ function Screen(props: MailPageProps): ReactElement {
   const writes = useWrites(source, createTask)
   const feed = useFeed(source, tab, query)
   const stuck = useQuery(stuckQuery(source)).data ?? []
-  const rows = feed.phase.data ?? []
+  // A search lists all mail, whatever tab it was typed on.
+  const drafting = tab === 'drafts' && !searching
+  const drafts = useQuery(draftsQuery(source))
+  const rows = drafting ? [] : (feed.phase.data ?? [])
+  /** The draft of the new mail on screen, once it has one. */
+  const newDraft = useRef<string | undefined>(undefined)
   // An open newsletter is only read and archived: no reply or context.
   const reading = tab === 'reading'
   const picked = useQuery({ ...listsQuery(source), enabled: reading }).data
@@ -323,15 +338,46 @@ function Screen(props: MailPageProps): ReactElement {
   }
   reopen.current = openDraft
 
+  /** Writes an empty mail, also over one already being written. */
+  const compose = (): void => {
+    newDraft.current = undefined
+    setWriting((held) => ({ round: (held?.round ?? 0) + 1 }))
+  }
+
+  /**
+   * The pane that holds the draft closes only once it is discarded: a refused write leaves the typed text in its
+   * composer.
+   */
+  const discardDraft = async (draft: SavedDraft): Promise<void> => {
+    if (!(await writes.discard(draft))) return
+    // The page may have moved while the source answered.
+    const now = latest.current
+    if (now.writing !== null) {
+      if (now.writing.draftId === draft.id || newDraft.current === draft.id) setWriting(null)
+    } else if (
+      draft.conversationId !== null &&
+      draft.conversationId === now.location.conversation
+    ) {
+      now.open(undefined)
+    }
+  }
+
   const badge = (count = 0) => (count > 0 ? { count } : {})
   const { label, empty } = TABS.find((entry) => entry.value === tab) ?? TABS[0]!
-  const settled = !feed.phase.isPending && !feed.phase.isError
+  const settled = !drafting && !feed.phase.isPending && !feed.phase.isError
+  const nothing = drafting
+    ? !drafts.data?.length
+    : (settled && rows.length === 0) || feed.phase.isError
   const selected = openId !== undefined || (!phone && writing !== null)
 
   const newMail = (held: Writing): ReactNode => (
     <Composer
+      key={held.round ?? 0}
       source={source}
       mode="new"
+      onDraft={(id) => {
+        newDraft.current = id
+      }}
       draftId={held.draftId}
       autoFocus
       unlock={unlock}
@@ -344,7 +390,11 @@ function Screen(props: MailPageProps): ReactElement {
       ref={listPane}
       // Only the empty-region check reads it: a search that has found everything may end high.
       data-shot-short={
-        searching && settled && !feed.hasMore ? 'every result of the search' : undefined
+        drafting
+          ? 'every unsent draft'
+          : searching && settled && !feed.hasMore
+            ? 'every result of the search'
+            : undefined
       }
       className="flex min-h-0 flex-1 flex-col"
     >
@@ -367,41 +417,56 @@ function Screen(props: MailPageProps): ReactElement {
           </ControlHome>
         </div>
       )}
-      <ConversationList
-        // The list asks for more once per row count, so each tab has its own.
-        key={`${tab}:${query ?? ''}`}
-        rows={rows}
-        label={searching ? RESULTS : label}
-        groups={tab === 'inbox' && !searching ? 'inbox' : 'none'}
-        activeId={writing === null ? openId : null}
-        keys
-        onOpen={(id) => open(id)}
-        onDone={tab === 'done' ? undefined : rowAction(done)}
-        // Search results mix the lanes, so they keep one word.
-        doneLabel={reading && !searching ? 'Archive' : 'Done'}
-        onSnooze={
-          reading
-            ? undefined
-            : rowAction((row) => {
-                const anchor = listPane.current?.querySelector(
-                  `[data-mail-open="${CSS.escape(row.id)}"]`,
-                )
-                setSnoozing({ row, anchor: anchor ?? null })
-                setSnoozeOpen(true)
-              })
-        }
-        hasMore={feed.hasMore}
-        onLoadMore={feed.loadMore}
-        now={now}
-        phase={feed.phase}
-        emptyText={
-          searching
-            ? 'Nothing found.'
-            : reading && picked?.every((list) => !list.followed)
-              ? 'Pick the newsletters you want to read.'
-              : empty
-        }
-      />
+      {drafting ? (
+        <DraftList
+          source={source}
+          activeId={(held) =>
+            writing !== null
+              ? (writing.draftId ?? null)
+              : (held.find((draft) => draft.conversationId === openId)?.id ?? null)
+          }
+          onOpen={(draft) => void openDraft({ draftId: draft.id })}
+          onDiscard={(draft) => void discardDraft(draft)}
+          now={now}
+          unlock={unlock}
+        />
+      ) : (
+        <ConversationList
+          // The list asks for more once per row count, so each tab has its own.
+          key={`${tab}:${query ?? ''}`}
+          rows={rows}
+          label={searching ? RESULTS : label}
+          groups={tab === 'inbox' && !searching ? 'inbox' : 'none'}
+          activeId={writing === null ? openId : null}
+          keys
+          onOpen={(id) => open(id)}
+          onDone={tab === 'done' ? undefined : rowAction(done)}
+          // Search results mix the lanes, so they keep one word.
+          doneLabel={reading && !searching ? 'Archive' : 'Done'}
+          onSnooze={
+            reading
+              ? undefined
+              : rowAction((row) => {
+                  const anchor = listPane.current?.querySelector(
+                    `[data-mail-open="${CSS.escape(row.id)}"]`,
+                  )
+                  setSnoozing({ row, anchor: anchor ?? null })
+                  setSnoozeOpen(true)
+                })
+          }
+          hasMore={feed.hasMore}
+          onLoadMore={feed.loadMore}
+          now={now}
+          phase={feed.phase}
+          emptyText={
+            searching
+              ? 'Nothing found.'
+              : reading && picked?.every((list) => !list.followed)
+                ? 'Pick the newsletters you want to read.'
+                : empty
+          }
+        />
+      )}
       {snoozing !== undefined && (
         <SnoozeMenu
           open={snoozeOpen}
@@ -452,11 +517,16 @@ function Screen(props: MailPageProps): ReactElement {
       )
     }
     // An empty or failed list says so alone, over the whole width.
-    if ((settled && rows.length === 0) || feed.phase.isError) return null
+    if (nothing) return null
     return (
       <div className="flex flex-1 items-center justify-center">
-        {settled && (
-          <EmptyState tier="section" bare icon={Mail} cause="Choose a mail to read it." />
+        {(settled || drafting) && (
+          <EmptyState
+            tier="section"
+            bare
+            icon={Mail}
+            cause={drafting ? 'Choose a draft to open it.' : 'Choose a mail to read it.'}
+          />
         )}
       </div>
     )
@@ -485,6 +555,7 @@ function Screen(props: MailPageProps): ReactElement {
                 inbox: badge(counts && counts.states.todo + counts.states.new),
                 waiting: badge(counts?.states.waiting),
                 snoozed: badge(counts?.states.snoozed),
+                drafts: badge(drafts.data?.length),
                 reading: { ...badge(counts?.unread.reading), max: 99 },
               },
             }}
@@ -504,7 +575,7 @@ function Screen(props: MailPageProps): ReactElement {
                 // A phone's bar draws an icon alone: without one the word shows.
                 ...(phone ? {} : { icon: SquarePen }),
                 mobile: 'bar',
-                onClick: () => setWriting({}),
+                onClick: compose,
               },
             ]}
           />

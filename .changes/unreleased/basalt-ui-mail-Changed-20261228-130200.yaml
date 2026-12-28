@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: "A `MailSource` answers `updatedAt`, the time of the last change, on every `SavedDraft`. A source of your own has to set it; `MailData` also takes the `drafts` held at the start."
+time: 2026-12-28T13:02:00.000000+01:00

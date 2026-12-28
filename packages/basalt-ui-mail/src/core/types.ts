@@ -145,7 +145,12 @@ export interface Draft {
 }
 
 /** A draft the source holds. */
-export type SavedDraft = Draft & { id: string; version: number }
+export type SavedDraft = Draft & {
+  id: string
+  version: number
+  /** When the source last changed it, as an ISO 8601 time. */
+  updatedAt: string
+}
 
 export interface AttachmentUpload {
   name: string
@@ -197,4 +202,6 @@ export interface MailData {
   senders: Sender[]
   /** `conversationIds` are the conversations whose mail came through the list. */
   lists: (MailingList & { conversationIds: string[] })[]
+  /** The unsent drafts held at the start, the last changed first. */
+  drafts?: SavedDraft[]
 }

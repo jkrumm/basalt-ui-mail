@@ -5,8 +5,10 @@ import type {
   Insight,
   Lane,
   Link,
+  MailAccount,
   MailData,
   Message,
+  SavedDraft,
   Sender,
   State,
 } from '../core/index.js'
@@ -560,6 +562,47 @@ function sendersOf(
   })
 }
 
+/** The unsent mails, the last changed first: a new one, one not addressed yet and a reply. */
+function seedDrafts(now: number, conversations: readonly Conversation[]): SavedDraft[] {
+  const [kim, noor] = COLLEAGUES as Person[]
+  const account = (ACCOUNTS[0] as MailAccount).id
+  const blank = { version: 1, cc: [], bcc: [], html: null, attachments: [] }
+  const fresh = { ...blank, conversationId: null, mode: 'new' as const, accountId: account }
+  const drafts: SavedDraft[] = [
+    {
+      ...fresh,
+      id: 'draft-1',
+      updatedAt: iso(now - 25 * MINUTE),
+      to: [{ name: (noor as Person).name, address: (noor as Person).address }],
+      subject: 'Ladders for the orchard day',
+      text: 'Hi Noor,\n\ncould you bring the long ladder? The one in the shed has a loose rung.',
+    },
+    {
+      ...fresh,
+      id: 'draft-2',
+      updatedAt: iso(now - 5 * 60 * MINUTE),
+      to: [],
+      subject: '',
+      text: 'Things to ask the neighbours before the weekend: parking, water and the gate key.',
+    },
+  ]
+  const thread = conversations.find(({ row }) => row.subject === 'Orchard day')
+  if (thread !== undefined) {
+    drafts.push({
+      ...blank,
+      id: 'draft-3',
+      updatedAt: iso(now - 2 * DAY),
+      accountId: thread.row.accountId,
+      conversationId: thread.row.id,
+      mode: 'reply',
+      to: [{ name: (kim as Person).name, address: (kim as Person).address }],
+      subject: 'Re: Orchard day',
+      text: 'Ten works for me. I will bring the gloves and something to drink.',
+    })
+  }
+  return drafts
+}
+
 /**
  * A whole invented mailbox. The same arguments give the same data. Every person, address and URL is made up and
  * under example.com, example.org or example.net; an attachment downloads from a `data:` URL of invented bytes.
@@ -588,7 +631,10 @@ export function seedMail({ seed = 1, now, conversations = 600 }: SeedOptions): M
     }
   })
 
+  const drafts = seedDrafts(present, built)
+
   return {
+    drafts,
     accounts: ACCOUNTS.map((account) => ({
       ...account,
       syncedAt: iso(present - (account.health === 'ok' ? 2 * MINUTE : 2 * DAY)),

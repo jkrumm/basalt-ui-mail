@@ -10,6 +10,15 @@ export function originalOf(mode: DraftMode, conversation: Conversation): Message
   return conversation.messages.findLast((message) => !message.outgoing) ?? latest
 }
 
+/** What to say where a draft saved again lost attachments; undefined where all came along. */
+export function lostNotice(before: Draft, saved: Draft): string | undefined {
+  const lost = before.attachments.filter(
+    (file) => !saved.attachments.some((entry) => entry.id === file.id),
+  )
+  if (lost.length === 0) return undefined
+  return `Not carried over: ${lost.map((file) => file.name).join(', ')}. Attach again.`
+}
+
 function prefixed(prefix: 'Re' | 'Fwd', subject: string): string {
   return new RegExp(`^${prefix}:`, 'i').test(subject.trim()) ? subject : `${prefix}: ${subject}`
 }

@@ -65,7 +65,7 @@ function toItem(row: ConversationRow): MailItem {
 }
 
 /** A glyph in a 24-unit box, named by a tooltip: the icon carries no text of its own. */
-function iconAction(label: string, paths: ReactNode): IconComponent {
+export function iconAction(label: string, paths: ReactNode): IconComponent {
   return function RowIcon({ className, size, 'aria-hidden': hidden }) {
     return (
       <Tooltip label={label}>

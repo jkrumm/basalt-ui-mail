@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: "`MailPage` has a Drafts tab after Snoozed, with its count. It lists every unsent mail with recipients, subject, first words, account and time; a row opens it, and Discard offers Undo. `MailTab` gains `\"drafts\"`, so a host that keeps the tab in its address accepts that value too."
+time: 2026-12-28T13:00:00.000000+01:00

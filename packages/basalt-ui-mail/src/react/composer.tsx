@@ -28,7 +28,7 @@ import type {
   OutboxItem,
   SavedDraft,
 } from '../core/types.js'
-import { freshDraft, originalOf } from './draft.js'
+import { freshDraft, lostNotice, originalOf } from './draft.js'
 import type { DraftMode } from './draft.js'
 import { textToHtml } from './editor-html.js'
 import { newKey } from './key.js'
@@ -48,7 +48,7 @@ export type ComposerProps = {
   mode: DraftMode
   /** The conversation answered or forwarded; absent for a new mail. */
   conversation?: Conversation | undefined
-  /** Opens this saved draft instead of the newest one of the mode and conversation. */
+  /** Opens this saved draft. Without it a new mail starts empty, and an answer takes its conversation's draft. */
   draftId?: string | undefined
   /** Takes focus once it is drawn: the recipients where they show, else the text. */
   autoFocus?: boolean | undefined
@@ -57,6 +57,8 @@ export type ComposerProps = {
    * and a locked read offers Retry.
    */
   unlock?: (() => Promise<boolean>) | undefined
+  /** Told the id of the draft it holds, once the source has one. */
+  onDraft?: ((id: string) => void) | undefined
   /** The mail has left, or the draft was discarded. */
   onClose: () => void
 }
@@ -75,6 +77,24 @@ type Loaded = {
   before: ReadonlySet<string>
 }
 
+export type DraftHold = {
+  /** Settles when all that was typed is saved; rejects where the source refuses it. */
+  written: Promise<unknown>
+  /** Gives the composer back to the owner: the draft stays. */
+  release: () => void
+}
+
+/** How to hold each open composer, by source and draft id. */
+const holds = new WeakMap<MailSource, Map<string, () => DraftHold>>()
+
+/**
+ * Holds the composer that has this draft open, ahead of a discard from outside: from this call on it takes no input
+ * and saves only what it already has, so no later write brings the draft back. Undefined where none has it open.
+ */
+export function holdDraft(source: MailSource, id: string): DraftHold | undefined {
+  return holds.get(source)?.get(id)?.()
+}
+
 const codeOf = (error: unknown): string => (error instanceof MailError ? error.code : 'unavailable')
 
 /** Whether a held draft is the one this mode continues: the box under a mail continues any of them. */
@@ -89,8 +109,8 @@ async function heldDraft(
   draftId: string | undefined,
 ): Promise<SavedDraft | undefined> {
   if (draftId !== undefined) return source.draft.get(draftId)
-  // Write continues the newest unsent new mail.
-  if (mode === 'new') return (await source.draft.list()).find((draft) => draft.mode === 'new')
+  // Write starts empty every time: a new mail left unsent is opened from Drafts.
+  if (mode === 'new') return undefined
   const id = conversation?.draftId
   if (id === undefined || id === null) return undefined
   try {
@@ -155,21 +175,45 @@ function ComposerFor(props: ComposerProps): ReactElement {
       setRound((n) => n + 1)
     }
     return (
-      <div data-slot="composer" role="status" className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground">
-          {loaded === 'locked' ? 'The draft is locked' : 'The draft could not be read'}
-        </span>
-        {loaded === 'locked' && props.unlock !== undefined ? (
-          <UnlockButton unlock={props.unlock} onUnlocked={again} />
-        ) : (
-          <Button size="sm" onClick={again}>
-            Retry
-          </Button>
-        )}
-      </div>
+      <UnreadDraft
+        slot="composer"
+        className="flex items-center gap-2 text-sm"
+        text={loaded === 'locked' ? 'The draft is locked' : 'The draft could not be read'}
+        unlock={loaded === 'locked' ? props.unlock : undefined}
+        again={again}
+      />
     )
   }
   return <ComposerForm {...props} conversation={opened} loaded={loaded} />
+}
+
+/** A draft read that was refused or failed: it says which, with the way to read again. */
+export function UnreadDraft({
+  text,
+  unlock,
+  again,
+  slot,
+  className,
+}: {
+  text: string
+  /** Given where the read was refused as locked and the owner can be asked to unlock. */
+  unlock: (() => Promise<boolean>) | undefined
+  again: () => void
+  slot: string
+  className: string
+}): ReactElement {
+  return (
+    <div data-slot={slot} role="status" className={className}>
+      <span className="text-muted-foreground">{text}</span>
+      {unlock === undefined ? (
+        <Button size="sm" onClick={again}>
+          Retry
+        </Button>
+      ) : (
+        <UnlockButton unlock={unlock} onUnlocked={again} />
+      )}
+    </div>
+  )
 }
 
 function UnlockButton({
@@ -275,6 +319,7 @@ function ComposerForm({
   conversation,
   autoFocus = false,
   unlock,
+  onDraft,
   onClose,
   loaded,
 }: ComposerProps & { loaded: Loaded }): ReactElement {
@@ -293,6 +338,8 @@ function ComposerForm({
 
   const latest = useRef(loaded.draft)
   const dirty = useRef(false)
+  /** About to be discarded from outside: nothing changes it. */
+  const holding = useRef(false)
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const intent = useRef<string | null>(null)
@@ -355,12 +402,8 @@ function ComposerForm({
     delete next.version
     const saved = await source.draft.save(next)
     take(next, saved, true)
-    const lost = next.attachments.filter(
-      (file) => !saved.attachments.some((item) => item.id === file.id),
-    )
-    if (lost.length > 0) {
-      setNotice(`Not carried over: ${lost.map((file) => file.name).join(', ')}. Attach again.`)
-    }
+    const notice = lostNotice(next, saved)
+    if (notice !== undefined) setNotice(notice)
   }
 
   /** Writes the held draft; where the source no longer holds it, the text is saved again as a new draft. */
@@ -398,6 +441,7 @@ function ComposerForm({
 
   /** Every change of the owner: a new send intent, saved after a pause. */
   const change = (patch: Partial<Draft>): void => {
+    if (holding.current) return
     show({ ...latest.current, ...patch })
     dirty.current = true
     intent.current = null
@@ -684,6 +728,39 @@ function ComposerForm({
     }
   }, [])
 
+  const [held, setHeld] = useState(false)
+  const hold = useRef<() => DraftHold>(undefined)
+  hold.current = () => {
+    holding.current = true
+    setHeld(true)
+    clearTimeout(timer.current)
+    return {
+      written: queue(persist),
+      release: () => {
+        holding.current = false
+        setHeld(false)
+        if (dirty.current) autosave()
+      },
+    }
+  }
+  const heldId = draft.id
+  useEffect(() => {
+    if (heldId === undefined) return
+    const open = holds.get(source) ?? new Map<string, () => DraftHold>()
+    holds.set(source, open)
+    const take = (): DraftHold => hold.current!()
+    open.set(heldId, take)
+    return () => {
+      if (open.get(heldId) === take) open.delete(heldId)
+    }
+  }, [source, heldId])
+
+  const tell = useRef(onDraft)
+  tell.current = onDraft
+  useEffect(() => {
+    if (draft.id !== undefined) tell.current?.(draft.id)
+  }, [draft.id])
+
   useEffect(() => {
     if (autoFocus) recipientFields.current?.querySelector('input')?.focus()
   }, [autoFocus])
@@ -740,6 +817,7 @@ function ComposerForm({
     <div
       ref={box}
       data-slot="composer"
+      inert={held}
       className="flex min-w-0 flex-col gap-3"
       onKeyDownCapture={onKeyDown}
     >

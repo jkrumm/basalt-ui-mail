@@ -129,7 +129,12 @@ export const DraftSchema = t.Object({
   ...draftFields,
 })
 
-export const SavedDraftSchema = t.Object({ id: text(), version: t.Integer(), ...draftFields })
+export const SavedDraftSchema = t.Object({
+  id: text(),
+  version: t.Integer(),
+  updatedAt: text(),
+  ...draftFields,
+})
 
 export const ActionSchema = t.Union([
   t.Object({
