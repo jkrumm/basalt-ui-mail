@@ -342,6 +342,16 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
     },
   ],
   [
+    'draft-account',
+    async ({ source }) => {
+      const saved = await source.draft.save(reply())
+      const moved = await source.draft.save({ ...saved, accountId: 'work' })
+      equal([moved.id, moved.accountId], [saved.id, 'work'], 'a save names another account')
+      equal((await source.draft.get(saved.id)).accountId, 'work', 'get answers the new account')
+      await source.draft.discard(saved.id)
+    },
+  ],
+  [
     'send-undo',
     async ({ source, advance }) => {
       const draft = await source.draft.save(reply())

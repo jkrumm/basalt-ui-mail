@@ -123,7 +123,10 @@ export interface MailSource {
   ): Promise<Undoable>
 
   draft: {
-    /** Creates without an id, replaces with one. */
+    /**
+     * Creates without an id, replaces with one. A save with another `accountId` than the held draft's moves the draft
+     * to that account, and answers the account it now has.
+     */
     save(draft: Draft): Promise<SavedDraft>
     get(id: string): Promise<SavedDraft>
     discard(id: string): Promise<void>
