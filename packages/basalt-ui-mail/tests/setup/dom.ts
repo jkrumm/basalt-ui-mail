@@ -4,6 +4,7 @@
  * `restoreDom` takes the globals away again.
  */
 import { Window } from 'happy-dom'
+import { installDomShims } from 'basalt-ui/testing'
 
 const win = new Window({ url: 'http://localhost/' })
 const names = [
@@ -11,6 +12,11 @@ const names = [
   'navigator',
   'HTMLElement',
   'HTMLInputElement',
+  'HTMLButtonElement',
+  'HTMLFieldSetElement',
+  'HTMLFormElement',
+  'HTMLSelectElement',
+  'HTMLTextAreaElement',
   'HTMLIFrameElement',
   'Element',
   'Node',
@@ -58,6 +64,9 @@ for (const [key, value] of Object.entries(installed)) {
   previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
   Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
 }
+
+// The pickers' lists are popovers since basalt-ui 3.68.0.
+installDomShims()
 
 export function restoreDom(): void {
   for (const [key, descriptor] of previous) {

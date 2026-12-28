@@ -39,21 +39,23 @@ async function until<T>(read: () => T | null | undefined | false): Promise<T> {
 
 /**
  * Types into a field. happy-dom hands the native `input` event to the mount node but not to React's change handler,
- * so the handler is called with the event a browser sends, and the field holds the typed value first. Base UI opens
- * the list only for an event that names how the text came (`inputType`).
+ * so the handler is called with the event a browser sends, and the field holds the typed value first. The list reads
+ * the native event, which names its field and how the text came (`inputType`).
  */
 async function type(label: string, text: string): Promise<void> {
   const input = field(label)
   const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
-  const name = Object.keys(input).find((key) => key.startsWith('__reactProps')) ?? ''
-  const props = (input as unknown as Record<string, { onChange?: (event: unknown) => void }>)[name]
   await act(async () => {
     input.focus()
     value?.set?.call(input, text)
+    const name = Object.keys(input).find((key) => key.startsWith('__reactProps')) ?? ''
+    const props = (input as unknown as Record<string, { onChange?: (event: unknown) => void }>)[
+      name
+    ]
     props?.onChange?.({
       currentTarget: input,
       target: input,
-      nativeEvent: { type: 'input', inputType: 'insertText' },
+      nativeEvent: { type: 'input', inputType: 'insertText', target: input },
     })
   })
 }
@@ -105,7 +107,7 @@ const chips = (): string[] =>
   )
 
 const suggestion = (): Promise<Element> =>
-  until(() => document.querySelector('[data-slot="option-row"]'))
+  until(() => document.querySelector('[data-name="option-row"]'))
 
 const send = async (): Promise<void> => {
   await act(async () => {
@@ -148,7 +150,17 @@ describe('a recipient field', () => {
     expect(chips()).toEqual(['ok@example.com', 'two@example.com'])
   })
 
-  // The arrow keys are checked in a browser: happy-dom drops Base UI's highlight as soon as it is set.
+  test('Enter takes the suggestion an arrow key highlighted, not the typed text', async () => {
+    await open()
+    await type('To', 'an')
+    await suggestion()
+    await key('To', 'ArrowDown')
+    await key('To', 'Enter')
+    await until(() => chips().length === 1)
+    expect(chips()).toEqual(['Ansel Brook'])
+    expect(field('To').value).toBe('')
+  })
+
   test('a clicked suggestion stands for the text that searched for it', async () => {
     await open()
     await type('To', 'nonsense; an')

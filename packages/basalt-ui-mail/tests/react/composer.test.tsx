@@ -20,6 +20,11 @@ const names = [
   'navigator',
   'HTMLElement',
   'HTMLInputElement',
+  'HTMLButtonElement',
+  'HTMLFieldSetElement',
+  'HTMLFormElement',
+  'HTMLSelectElement',
+  'HTMLTextAreaElement',
   'Element',
   'Node',
   'Text',
@@ -463,7 +468,11 @@ describe('the composer', () => {
     await act(async () => {
       input.focus()
       value?.set?.call(input, text)
-      props?.onChange?.({ currentTarget: input, target: input, nativeEvent: new Event('input') })
+      props?.onChange?.({
+        currentTarget: input,
+        target: input,
+        nativeEvent: { type: 'input', inputType: 'insertText', target: input },
+      })
     })
     return input
   }

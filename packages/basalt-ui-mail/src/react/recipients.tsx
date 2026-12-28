@@ -6,7 +6,7 @@
  * What stands in the field is either sent to or stops the send: text becomes a chip where it reads as an address and
  * stays as text where it does not, until it is corrected or removed by hand.
  */
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { ClipboardEvent, KeyboardEvent, ReactElement } from 'react'
 import { Combobox } from 'basalt-ui/ui/combobox'
 import type { MailSource } from '../core/source.js'
@@ -108,6 +108,8 @@ export function Recipients({
   const names = useRef(new Map<string, string | null>())
   /** Whether an arrow key has highlighted a suggestion: only then does Enter take it over the typed text. */
   const arrowed = useRef(false)
+  /** An empty field has nothing to suggest, and a list left open over the next field would only say so. */
+  const [open, setOpen] = useState(false)
 
   /** Takes the addresses in `list` as chips and leaves the rest as text; false where it holds none. */
   const commit = (list: string): boolean => {
@@ -198,12 +200,13 @@ export function Recipients({
         }}
         autoHighlight={false}
         onItemHighlighted={(item, details) => {
-          arrowed.current = item !== undefined && details.reason === 'keyboard'
+          arrowed.current = item !== null && details.event?.type === 'keydown'
         }}
-        onOpenChange={(open) => {
-          if (!open) arrowed.current = false
+        open={open && text.trim() !== ''}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next) arrowed.current = false
         }}
-        keepOnEscape
         onCreate={(typed) => typed}
         // The source has matched already: its order stands.
         rank={(_query, items) => items}
