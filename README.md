@@ -126,7 +126,7 @@ One contract between the parts and your mail. Every method rejects with a `MailE
 | `contacts`                | addresses to write to                                           |
 | `act`, `classify`, `undo` | archive, snooze and the like; correct a verdict; reverse either |
 | `draft`, `attachment`     | save, read, list and discard drafts; add and remove files       |
-| `send`, `outbox`          | queue a draft; what is on its way                               |
+| `send`, `outbox`          | queue a draft; what is on its way, and why one did not leave    |
 | `senders`, `lists`        | route a sender, allow images; follow a newsletter               |
 | `suggest`                 | text for a reply; it sends nothing                              |
 | `link`, `unlink`          | tie a conversation to a task or other record                    |

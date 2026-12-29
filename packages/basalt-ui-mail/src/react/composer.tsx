@@ -35,7 +35,6 @@ import { newKey } from './key.js'
 import { useMailKey } from './keys.js'
 import { Recipients, splitRecipients, withRecipients } from './recipients.js'
 import { trackSend } from './send.js'
-import type { SendOutcome } from './send.js'
 import { addressLine } from './text.js'
 
 const MailEditor = lazy(() => import('./editor.js').then((m) => ({ default: m.MailEditor })))
@@ -59,8 +58,13 @@ export type ComposerProps = {
   unlock?: (() => Promise<boolean>) | undefined
   /** Told the id of the draft it holds, once the source has one. */
   onDraft?: ((id: string) => void) | undefined
-  /** The mail has left, or the draft was discarded. */
+  /** The mail is queued for sending, or the draft was discarded. One toast reports the send from then on. */
   onClose: () => void
+  /**
+   * The owner took a queued mail back, or asks for the draft of one that did not leave: mount a composer with that
+   * `draftId`. Without it the toast offers no way to the draft, which stays unsent.
+   */
+  onOpenDraft?: ((item: OutboxItem) => void) | undefined
 }
 
 export function Composer(props: ComposerProps): ReactElement {
@@ -72,7 +76,10 @@ export function Composer(props: ComposerProps): ReactElement {
 type Loaded = {
   draft: Draft
   accounts: MailAccount[]
-  pending: OutboxItem | undefined
+  /** The draft's send that may have left. */
+  unconfirmed: OutboxItem | undefined
+  /** The draft's send still waiting or on its way. */
+  queued: OutboxItem | undefined
   /** What the outbox already held: none of it is a send made from here. */
   before: ReadonlySet<string>
 }
@@ -134,14 +141,17 @@ async function load(
     source.outbox(),
   ])
   const draftId = held?.id ?? conversation?.draftId
+  const last = outbox.findLast((item) => item.draftId === draftId)
+  const queued = last?.status === 'queued' || last?.status === 'sending' ? last : undefined
   // A draft that may have left is shown as that, never offered for sending again.
-  const pending = outbox.findLast(
-    (item) =>
-      item.draftId === draftId &&
-      (item.status === 'queued' || item.status === 'sending' || item.status === 'unconfirmed'),
-  )
+  const unconfirmed = last?.status === 'unconfirmed' ? last : undefined
   const before = new Set(outbox.map((item) => item.id))
-  return { draft: held ?? freshDraft(mode, conversation, accounts), accounts, pending, before }
+  // A draft on its way is no longer the owner's to write in: the composer starts empty.
+  const draft =
+    queued === undefined && held !== undefined
+      ? held
+      : freshDraft(mode, conversation && { ...conversation, draftId: null }, accounts)
+  return { draft, accounts, unconfirmed, queued, before }
 }
 
 function ComposerFor(props: ComposerProps): ReactElement {
@@ -253,7 +263,7 @@ const sizeOf = (files: readonly { size: number }[]): number =>
 
 const TOO_LARGE = 'Attachments hold at most 18 MB together'
 
-type Phase = 'editing' | 'sending' | 'unconfirmed'
+type Phase = 'editing' | 'unconfirmed'
 
 type RecipientField = 'to' | 'cc' | 'bcc'
 
@@ -308,11 +318,6 @@ function QuotedOriginal({ text }: { text: string }): ReactElement {
   )
 }
 
-function phaseOf(pending: OutboxItem | undefined): Phase {
-  if (pending === undefined) return 'editing'
-  return pending.status === 'unconfirmed' ? 'unconfirmed' : 'sending'
-}
-
 function ComposerForm({
   source,
   mode,
@@ -321,12 +326,15 @@ function ComposerForm({
   unlock,
   onDraft,
   onClose,
+  onOpenDraft,
   loaded,
 }: ComposerProps & { loaded: Loaded }): ReactElement {
   const f = useFormat()
   const { accounts } = loaded
   const [draft, setDraft] = useState<Draft>(loaded.draft)
-  const [phase, setPhase] = useState<Phase>(() => phaseOf(loaded.pending))
+  const [phase, setPhase] = useState<Phase>(
+    loaded.unconfirmed === undefined ? 'editing' : 'unconfirmed',
+  )
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(mode === 'new' || mode === 'forward')
@@ -455,46 +463,17 @@ function ComposerForm({
     setSeed((old) => ({ epoch: old.epoch + 1, html: html ?? textToHtml(text) }))
   }
 
-  /** After an undo or a failure the source may hold the draft at another version, or no longer. */
-  const reread = async (): Promise<void> => {
-    const { id } = latest.current
-    if (id === undefined) return
-    try {
-      const sent = latest.current
-      take(sent, await source.draft.get(id))
-    } catch (error) {
-      if (codeOf(error) !== 'not-found') return
-      const next = { ...latest.current }
-      delete next.id
-      delete next.version
-      show(next)
-      dirty.current = true
-    }
-  }
-
-  const ended = (outcome: SendOutcome): void => {
-    if (!alive.current) return
-    if (outcome === 'sent') {
-      onClose()
-      return
-    }
-    if (outcome === 'unconfirmed') {
-      setPhase('unconfirmed')
-      return
-    }
-    intent.current = null
-    void queue(reread).then(() => {
-      if (!alive.current) return
-      reload()
-      setNotice(outcome === 'failed' ? 'Not sent' : null)
-      setPhase('editing')
-    })
-  }
-
+  /** A queued mail closes the composer: the toast reports it from here on. */
   const track = (item: OutboxItem): void => {
     lost.current = false
-    if (item.status === 'queued' || item.status === 'sending') setPhase('sending')
-    trackSend(source, item, ended)
+    const { to, cc, bcc } = latest.current
+    trackSend(source, item, { recipients: [...to, ...cc, ...bcc], onOpenDraft })
+    if (!alive.current) return
+    if (item.status === 'unconfirmed') setPhase('unconfirmed')
+    else if (item.status === 'failed') {
+      intent.current = null
+      setNotice(item.reason ?? 'Not sent')
+    } else if (item.status !== 'cancelled') onClose()
   }
 
   const write = (field: RecipientField, text: string): void => {
@@ -543,9 +522,15 @@ function ComposerForm({
           item.status !== 'failed',
       )
       if (queued !== undefined) {
-        // It goes out as it was sent. An edit since then is not in it, which the owner must know while Undo is open.
+        // It goes out as it was sent. An edit since then is not in it: that text is kept as a draft of its own.
         if (intent.current === null) {
-          notify('warning', { message: 'Your edit is not in this mail', autoClose: false })
+          clearTimeout(timer.current)
+          dirty.current = false
+          await queue(saveAsNew)
+          notify('warning', {
+            message: 'Your edit is not in this mail. It is kept in Drafts',
+            autoClose: false,
+          })
         }
         track(queued)
         return
@@ -713,11 +698,11 @@ function ComposerForm({
   const box = useRef<HTMLDivElement>(null)
   useMailKey('draft', canSuggest ? () => void suggest() : undefined, box, { anywhere: true })
 
-  // What was typed is saved when the composer goes, and a mail already queued is followed to its end.
+  // What was typed is saved when the composer goes, and a mail queued before it came is followed to its end.
   const leave = useRef(autosave)
   leave.current = autosave
   const resume = useRef(() => {
-    if (loaded.pending !== undefined) trackSend(source, loaded.pending, ended)
+    if (loaded.queued !== undefined) trackSend(source, loaded.queued, { onOpenDraft })
   })
   useEffect(() => {
     alive.current = true
@@ -772,20 +757,25 @@ function ComposerForm({
     void send()
   }
 
-  if (phase !== 'editing') {
+  if (phase === 'unconfirmed') {
+    const sentTo = addressLine([
+      ['To', draft.to],
+      ['Cc', draft.cc],
+      ['Bcc', draft.bcc],
+    ])
     return (
-      <div data-slot="composer" role="status" className="flex flex-wrap items-center gap-2 text-sm">
-        {phase === 'sending' ? (
-          <span className="text-muted-foreground">Sending</span>
-        ) : (
-          <>
-            <Badge tone="warn">Not confirmed</Badge>
-            <span className="text-muted-foreground">The mail may have left</span>
-            <Button size="sm" onClick={onClose}>
-              Close
-            </Button>
-          </>
-        )}
+      <div data-slot="composer" role="status" className="flex min-w-0 flex-col gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="warn">Not confirmed</Badge>
+          <span className="text-muted-foreground">The mail may have left</span>
+          <Button size="sm" onClick={onClose}>
+            <X />
+            Close
+          </Button>
+        </div>
+        {sentTo !== undefined && <span className="text-muted-foreground">{sentTo}</span>}
+        {draft.subject !== '' && <span className="font-medium">{draft.subject}</span>}
+        {draft.text !== '' && <p className="m-0 max-w-prose whitespace-pre-line">{draft.text}</p>}
       </div>
     )
   }
@@ -817,7 +807,8 @@ function ComposerForm({
     <div
       ref={box}
       data-slot="composer"
-      inert={held}
+      inert={held || busy}
+      aria-busy={busy}
       className="flex min-w-0 flex-col gap-3"
       onKeyDownCapture={onKeyDown}
     >

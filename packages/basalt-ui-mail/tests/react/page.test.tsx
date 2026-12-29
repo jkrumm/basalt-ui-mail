@@ -128,6 +128,8 @@ const press = async (label: string): Promise<void> => {
 // The toast is basalt-ui's own and needs a DOM at import time, so what it was given is taken where its host receives it.
 let toasts: {
   message: string
+  title?: string | undefined
+  key?: string | undefined
   undo?: (() => void | Promise<void>) | undefined
   action?: { label: string; run: () => void } | undefined
 }[] = []
@@ -135,9 +137,9 @@ let unhooks: (() => void)[] = []
 
 beforeEach(() => {
   toasts = []
-  unhooks = (['success', 'error'] as const).map((kind) =>
-    notify.onShow(kind, ({ message, undo, action }) => {
-      toasts.push({ message: String(message), undo: undo?.revert, action })
+  unhooks = (['success', 'error', 'info', 'warning'] as const).map((kind) =>
+    notify.onShow(kind, ({ message, title, key, undo, action }) => {
+      toasts.push({ message: String(message), title, key, undo: undo?.revert, action })
     }),
   )
 })
@@ -861,4 +863,142 @@ describe('the mail page', () => {
     open({ source })
     await until(() => document.body.textContent?.includes('Nothing to do.'))
   })
+})
+
+/** A send that is due soon, whose outcome the source knows `afterMs` later without telling a watcher. */
+function slowSend(
+  memory: MailSource,
+  { delayMs = 300, afterMs = 0, end = 'sent' as OutboxItem['status'] } = {},
+): Partial<MailSource> {
+  const due = new Map<string, number>()
+  return {
+    send: async (id, version, key) => {
+      const item = await memory.send(id, version, key)
+      const at = Date.now() + delayMs
+      due.set(item.id, at)
+      return { ...item, sendAt: new Date(at).toISOString() }
+    },
+    outbox: async () =>
+      (await memory.outbox()).map((item) => {
+        const at = due.get(item.id)
+        if (at === undefined || item.status === 'cancelled') return item
+        const status = Date.now() < at ? 'queued' : Date.now() < at + afterMs ? 'sending' : end
+        const reason = status === 'failed' ? { reason: 'No such address' } : {}
+        return { ...item, sendAt: new Date(at).toISOString(), status, ...reason }
+      }),
+  }
+}
+
+const sendDraft = async (id: string): Promise<void> => {
+  await openTab('Drafts')
+  await openRow(id)
+  await until(() => subjectField()?.value !== undefined)
+  await press('Send')
+}
+
+const later = async (read: () => boolean): Promise<void> => {
+  for (let i = 0; i < 100 && !read(); i += 1) await pause(100)
+  expect(read()).toBe(true)
+}
+
+describe('a send', () => {
+  test('closes the mail at once, and one toast goes from Sending to Sent', async () => {
+    const { source, memory } = await setup((held) => slowSend(held, { afterMs: 4000 }))
+    const draft = await saveNew(memory, { cc: [{ address: 'desk@example.org' }] })
+    open({ source })
+    await sendDraft(draft.id)
+    await until(() => subjectField() === null)
+    const told = () => toasts.filter((toast) => toast.message.endsWith('to Vera +1'))
+    await later(() => told().some((toast) => toast.message.startsWith('Sent ')))
+    expect(told().map((toast) => [toast.message, toast.undo !== undefined])).toEqual([
+      ['Sending to Vera +1', true],
+      ['Sending to Vera +1', false],
+      ['Sent to Vera +1', false],
+    ])
+    expect(new Set(told().map((toast) => toast.key)).size).toBe(1)
+  }, 20_000)
+
+  test('two mails on their way have a toast each', async () => {
+    const { source, memory } = await setup((held) => slowSend(held, { delayMs: 5000 }))
+    const first = await saveNew(memory)
+    const second = await saveNew(memory, { to: [{ name: 'Ben', address: 'ben@example.com' }] })
+    open({ source })
+    await sendDraft(first.id)
+    await until(() => subjectField() === null)
+    await sendDraft(second.id)
+    await until(() => toasts.some((toast) => toast.message === 'Sending to Ben'))
+    const keys = toasts.filter((toast) => toast.message.startsWith('Sending')).map((t) => t.key)
+    expect(new Set(keys).size).toBe(2)
+  })
+
+  test('Undo from another tab opens the reply again with its text', async () => {
+    const { source, memory, todo } = await setup()
+    const row = at(todo, 0)
+    open({ source, location: undefined })
+    await openRow(row.id)
+    await opened(row)
+    const box = await until(() => document.querySelector('.ProseMirror'))
+    const { commands } = (box as unknown as { editor: EditorHandle }).editor
+    await act(async () => commands.insertContent('See you there'))
+    await press('Send')
+    // The reply box is empty again.
+    await until(() => document.querySelector('.ProseMirror')?.textContent === '')
+    await openTab('Waiting')
+    const sending = await until(() => toasts.find((toast) => toast.message.startsWith('Sending')))
+    await act(async () => void (await sending.undo?.()))
+    await until(() => document.querySelector('.ProseMirror')?.textContent === 'See you there')
+    expect((await memory.outbox()).map((item) => item.status)).toEqual(['cancelled'])
+  })
+
+  test('Drafts keeps the Undo while the mail waits', async () => {
+    const { source, memory } = await setup()
+    const draft = await saveNew(memory)
+    open({ source })
+    await sendDraft(draft.id)
+    const undoButton = await until(() =>
+      [...document.querySelectorAll<HTMLButtonElement>('[data-slot="mail-sending"] button')].find(
+        (button) => /^Undo · \d+ s$/.test(textOf(button)),
+      ),
+    )
+    await act(async () => undoButton.click())
+    await until(() => subjectField()?.value === 'The ladders')
+    await until(() => document.querySelector('[data-slot="mail-sending"]') === null)
+    expect((await memory.outbox()).map((item) => item.status)).toEqual(['cancelled'])
+  })
+
+  test('that ends without a word to watchers leaves Drafts and shows as unsent', async () => {
+    let id = ''
+    const { source, memory } = await setup((held) => ({
+      ...slowSend(held, { end: 'failed', afterMs: 1000 }),
+      // The memory source still has it queued by its own clock, and would not list it.
+      draft: { ...held.draft, list: async () => (id === '' ? [] : [await held.draft.get(id)]) },
+    }))
+    const draft = await saveNew(memory)
+    id = draft.id
+    open({ source })
+    await sendDraft(draft.id)
+    await until(() => document.querySelector('[data-slot="mail-sending"]'))
+    await later(() => document.querySelector('[data-slot="mail-stuck"]') !== null)
+    expect(document.querySelector('[data-slot="mail-sending"]')).toBeNull()
+    expect(textOf(document.querySelector('[data-slot="mail-stuck"]')!)).toContain('No such address')
+  }, 20_000)
+
+  for (const [end, title, message, shown] of [
+    ['failed', 'Not sent to Vera', 'No such address', 'Send'],
+    ['unconfirmed', 'Not confirmed: mail to Vera', 'The mail may have left', 'Close'],
+  ] as const) {
+    test(`one that ends ${end} says why and offers the draft`, async () => {
+      const { source, memory } = await setup((held) => slowSend(held, { end }))
+      const draft = await saveNew(memory)
+      open({ source })
+      await sendDraft(draft.id)
+      const toast = await until(() => toasts.find((entry) => entry.title === title))
+      expect(toast.message).toBe(message)
+      expect(toast.action?.label).toBe('Open draft')
+      await openTab('Inbox')
+      await act(async () => toast.action?.run())
+      await until(() => textOf(document.body).includes('Can you bring one?'))
+      await until(() => buttonNamed(shown))
+    }, 20_000)
+  }
 })

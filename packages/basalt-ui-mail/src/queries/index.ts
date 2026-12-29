@@ -62,6 +62,16 @@ export const senderQuery = (source: MailSource, address: string) =>
     },
   })
 
+/** The mails still waiting or on their way. */
+export const queuedQuery = (source: MailSource) =>
+  queryOptions({
+    queryKey: [MAIL, 'outbox', 'queued'],
+    queryFn: async (): Promise<OutboxItem[]> =>
+      (await source.outbox()).filter(
+        (item) => item.status === 'queued' || item.status === 'sending',
+      ),
+  })
+
 /**
  * The mails that did not leave or may not have. Only the last send of a draft counts, and a failed one whose draft
  * was discarded is settled.

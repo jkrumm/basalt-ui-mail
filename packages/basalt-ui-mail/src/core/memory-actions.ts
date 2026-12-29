@@ -19,6 +19,10 @@ import type {
 } from './types.js'
 
 const SEND_DELAY = 10_000
+const REASONS = {
+  failed: 'The mail server refused the recipient',
+  unconfirmed: 'The mail server did not answer',
+}
 const SNIPPET = 120
 const SUGGESTION = 'Thank you for your mail. I will look at it and get back to you this week.'
 
@@ -227,6 +231,7 @@ export function createMemoryWrites({ data, now, session, outcome }: MemoryState)
     for (const { item, draft } of outbox) {
       if (item.status !== 'queued' || Date.parse(item.sendAt) > time) continue
       item.status = outcome
+      if (outcome !== 'sent') item.reason = REASONS[outcome]
       if (outcome === 'sent') {
         drafts.delete(draft.id)
         changed.push(leave(draft, item.sendAt))

@@ -171,6 +171,8 @@ export interface OutboxItem {
   draftId: string
   /** The token for `MailSource.undo`. */
   undo: string
+  /** Why it is `failed` or `unconfirmed`, in words for the owner; absent where the source cannot say. */
+  reason?: string
 }
 
 export interface Sender {

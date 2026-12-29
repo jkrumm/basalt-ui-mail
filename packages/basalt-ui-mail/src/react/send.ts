@@ -1,42 +1,86 @@
 /**
- * A queued mail until its outcome is known: the Sending toast with Undo until `sendAt`, then `outbox()` at each watch
- * change and once 2 s later. It runs on when the composer is gone, so Undo, Not sent and Not confirmed still reach
- * the owner.
+ * A queued mail until its outcome is known, told by one toast: `Sending to …` with Undo until `sendAt`, the same
+ * without Undo until the source answers, then `Sent to …`, or Not sent or Not confirmed until dismissed. It runs on
+ * when the composer is gone, and tracking a mail already tracked does nothing.
  */
 import { notify } from 'basalt-ui'
 import { MailError } from '../core/source.js'
 import type { MailSource } from '../core/source.js'
-import type { OutboxItem } from '../core/types.js'
+import type { Address, OutboxItem } from '../core/types.js'
+import { recipientLine } from './text.js'
 
-export type SendOutcome = 'sent' | 'unconfirmed' | 'failed' | 'cancelled'
+export type SendOptions = {
+  /** Everyone the mail goes to. Default its `to`. */
+  recipients?: readonly Address[] | undefined
+  /** Opens the mail's draft: after Undo, and from Not sent or Not confirmed. */
+  onOpenDraft?: ((item: OutboxItem) => void) | undefined
+}
 
-const SECOND_LOOK_MS = 2000
+const FIRST_LOOK_MS = 2000
+const LONGEST_LOOK_MS = 15_000
+
+/** The Undo of each tracked mail, per source. */
+const tracked = new WeakMap<MailSource, Map<string, () => Promise<void>>>()
+
+const endings = new WeakMap<MailSource, Set<() => void>>()
+
+/** Calls `onEnd` when a tracked mail ends, which a source may tell no watcher; returns the unsubscribe. */
+export function watchSends(source: MailSource, onEnd: () => void): () => void {
+  const listeners = endings.get(source) ?? new Set<() => void>()
+  endings.set(source, listeners)
+  listeners.add(onEnd)
+  return () => {
+    listeners.delete(onEnd)
+  }
+}
+
+/** Takes back a tracked mail, as its toast's Undo does. */
+export function undoSend(source: MailSource, id: string): void {
+  void tracked.get(source)?.get(id)?.()
+}
 
 export function trackSend(
   source: MailSource,
   item: OutboxItem,
-  onEnd: (outcome: SendOutcome) => void,
+  { recipients = item.to, onOpenDraft }: SendOptions = {},
 ): void {
+  const known = tracked.get(source) ?? new Map<string, () => Promise<void>>()
+  tracked.set(source, known)
+  if (known.has(item.id)) return
+
   const toast = `mail-send-${item.id}`
+  const line = recipientLine(recipients)
+  const to = line === undefined ? '' : ` to ${line}`
   const timers: ReturnType<typeof setTimeout>[] = []
   let unwatch: (() => void) | undefined
   let ended = false
+  let undoing = false
 
-  const end = (outcome: SendOutcome): void => {
+  const open = onOpenDraft && { label: 'Open draft', run: () => onOpenDraft(item) }
+
+  const end = (outcome: OutboxItem['status'], reason?: string): void => {
     if (ended) return
     ended = true
     for (const timer of timers) clearTimeout(timer)
     unwatch?.()
     notify.dismiss(toast)
-    if (outcome === 'failed') notify('error', { key: toast, message: 'Not sent', autoClose: false })
-    if (outcome === 'unconfirmed') {
-      notify('warning', { key: toast, message: 'Not confirmed', autoClose: false })
-    }
-    onEnd(outcome)
+    for (const listener of endings.get(source) ?? []) listener()
+    if (outcome === 'sent') notify('success', { key: toast, message: `Sent${to}` })
+    if (outcome !== 'failed' && outcome !== 'unconfirmed') return
+    const failed = outcome === 'failed'
+    notify(failed ? 'error' : 'warning', {
+      key: toast,
+      title: failed
+        ? `Not sent${to}`
+        : `Not confirmed${line === undefined ? '' : `: mail to ${line}`}`,
+      message: reason ?? (failed ? 'The mail did not go out' : 'The mail may have left'),
+      autoClose: false,
+      ...(open && { action: open }),
+    })
   }
 
   const settle = (found: OutboxItem): void => {
-    if (found.status !== 'queued' && found.status !== 'sending') end(found.status)
+    if (found.status !== 'queued' && found.status !== 'sending') end(found.status, found.reason)
   }
 
   const read = async (): Promise<void> => {
@@ -44,42 +88,60 @@ export function trackSend(
       const found = (await source.outbox()).find((entry) => entry.id === item.id)
       if (found !== undefined) settle(found)
     } catch {
-      // An unread outbox says nothing about the mail: it stays Sending until a later change reads it.
+      // An unread outbox says nothing about the mail: it stays Sending until a later look reads it.
     }
   }
 
   const leftMs = (): number => Math.max(0, Date.parse(item.sendAt) - Date.now())
 
-  const offer = (revert: () => void): void => {
+  const sendingToast = (revert?: () => void): void => {
     notify('info', {
       key: toast,
-      message: 'Sending',
+      message: `Sending${to}`,
       autoClose: false,
-      undo: { revert, windowMs: leftMs() },
+      ...(revert && { undo: { revert, windowMs: leftMs() } }),
     })
   }
 
   const undo = async (): Promise<void> => {
+    if (ended || undoing) return
+    undoing = true
     try {
       await source.undo(item.undo)
       end('cancelled')
+      onOpenDraft?.(item)
     } catch (error) {
       const gone = error instanceof MailError && error.code === 'conflict'
       notify('error', { message: gone ? 'Already sent' : 'Could not undo' })
       // The toast closed with its Undo: it is offered again while the mail still waits.
-      if (!gone && leftMs() > 0) offer(() => void undo())
+      if (!ended) sendingToast(!gone && leftMs() > 0 ? () => void undo() : undefined)
+    } finally {
+      undoing = false
     }
   }
 
+  /** A source may tell no watcher that the mail left, so it is also asked, less often the longer it takes. */
+  const look = (waitMs: number): void => {
+    timers.push(
+      setTimeout(() => {
+        void (async () => {
+          await read()
+          if (!ended) look(Math.min(waitMs * 2, LONGEST_LOOK_MS))
+        })()
+      }, waitMs),
+    )
+  }
+
+  known.set(item.id, undo)
   settle(item)
   if (ended) return
-  if (leftMs() > 0) offer(() => void undo())
+  sendingToast(leftMs() > 0 ? () => void undo() : undefined)
   timers.push(
     setTimeout(() => {
       if (ended) return
-      notify.dismiss(toast)
+      sendingToast()
       unwatch = source.watch(() => void read())
-      timers.push(setTimeout(() => void read(), SECOND_LOOK_MS))
+      look(FIRST_LOOK_MS)
     }, leftMs()),
   )
 }

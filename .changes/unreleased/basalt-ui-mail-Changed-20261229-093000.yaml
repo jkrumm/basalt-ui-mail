@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: '**Breaking:** Send closes the composer as soon as the mail is queued, and one toast reports it from Sending to Sent, Not sent or Not confirmed. `Composer` now calls `onClose` then, and takes `onOpenDraft` to open the mail again after Undo or a failure. Drafts keeps the Undo while a mail waits.'
+time: 2026-12-29T09:30:00.000000+01:00

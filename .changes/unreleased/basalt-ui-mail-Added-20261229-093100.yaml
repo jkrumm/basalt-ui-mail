@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'An outbox item may carry `reason`: why it is `failed` or `unconfirmed`, in words for the owner. The page shows it with the draft one press away.'
+time: 2026-12-29T09:31:00.000000+01:00

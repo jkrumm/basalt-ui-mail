@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import type { ReactElement } from 'react'
-import { act } from 'react'
+import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { notify } from 'basalt-ui'
@@ -123,7 +123,7 @@ let unhook: (() => void) | undefined
 beforeEach(() => {
   offered = undefined
   unhook = notify.onShow('info', (payload) => {
-    if (payload.message === 'Sending') offered = payload.undo?.revert
+    if (payload.message.startsWith('Sending')) offered = payload.undo?.revert
   })
 })
 
@@ -183,14 +183,29 @@ async function setup(over: (source: MailSource) => Partial<MailSource> = () => (
   }
 }
 
-function open(props: Omit<ComposerProps, 'onClose'> & { onClose?: () => void }): HTMLElement {
-  return mount(
+type HostProps = Omit<ComposerProps, 'onClose' | 'onOpenDraft'>
+
+/** What a host does: unmounts the composer once it closes, and mounts one again for a draft asked for. */
+function Host(props: HostProps): ReactElement {
+  const [shown, setShown] = useState<{ draftId?: string | undefined } | null>({})
+  return (
     <>
-      <Composer onClose={() => {}} {...props} />
+      {shown !== null && (
+        <Composer
+          {...props}
+          draftId={shown.draftId ?? props.draftId}
+          onClose={() => setShown(null)}
+          onOpenDraft={(item) => setShown({ draftId: item.draftId })}
+        />
+      )}
       <ToastHost />
-    </>,
+    </>
   )
 }
+
+const open = (props: HostProps): HTMLElement => mount(<Host {...props} />)
+
+const gone = () => until(() => document.querySelector('[data-slot="composer"]') === null)
 
 const statuses = async (source: MailSource): Promise<string[]> =>
   (await source.outbox()).map((item) => item.status)
@@ -240,7 +255,8 @@ describe('the composer', () => {
       send.click()
       send.click()
     })
-    await until(() => document.body.textContent?.includes('Sending'))
+    await gone()
+    await until(() => document.body.textContent?.includes('Sending to'))
     expect(sends).toHaveLength(1)
     expect(await statuses(source)).toEqual(['queued'])
   })
@@ -250,9 +266,10 @@ describe('the composer', () => {
     open({ source, mode: 'reply', conversation })
     await type('Hello')
     await press('Send')
+    await gone()
     await undo()
     await until(() => buttonNamed('Send'))
-    expect((await editor()).getText()).toBe('Hello')
+    await until(() => document.querySelector('.ProseMirror')?.textContent === 'Hello')
     pass(60_000)
     expect(await statuses(source)).toEqual(['cancelled'])
   })
@@ -262,6 +279,7 @@ describe('the composer', () => {
     open({ source, mode: 'reply', conversation })
     await type('Hello')
     await press('Send')
+    await gone()
     await undo()
     await press('Send')
     await until(() => sends.length === 2)
@@ -365,11 +383,13 @@ describe('the composer', () => {
     await type(' and more')
     await press('Send')
     await until(() => document.body.textContent?.includes('Sending'))
-    await until(() => warnings.includes('Your edit is not in this mail'))
+    await until(() => warnings.includes('Your edit is not in this mail. It is kept in Drafts'))
     off()
     expect(sends).toHaveLength(1)
+    // The mail holds the text as it was sent; the edit is a draft of its own.
+    expect((await source.draft.list()).map((draft) => draft.text)).toEqual(['Hello and more'])
     await undo()
-    expect((await editor()).getText()).toBe('Hello and more')
+    await until(() => document.querySelector('.ProseMirror')?.textContent === 'Hello')
   })
 
   test('an older sent mail does not stand for a send that never arrived', async () => {

@@ -152,6 +152,7 @@ export const OutboxSchema = t.Object({
   subject: text(),
   draftId: text(),
   undo: text(),
+  reason: t.Optional(text()),
 })
 
 const Route = t.Union([literals(['todo', 'reading', 'records', 'hidden']), t.Null()])
