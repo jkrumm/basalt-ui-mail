@@ -12,6 +12,7 @@ import type { ConversationRow, Draft, MailSource, OutboxItem } from '../../src/c
 import { MailPage } from '../../src/react/index.ts'
 import type { MailLocation, MailPageProps } from '../../src/react/index.ts'
 import { seedMail } from '../../src/seed/index.ts'
+import { todoFirst } from '../setup/mail.ts'
 
 // No global DOM for the suite: this file installs a happy-dom window for its own tests and restores the globals after.
 const win = new Window({ url: 'http://localhost/' })
@@ -151,8 +152,8 @@ const undo = async (message: string): Promise<void> => {
 
 type Over = (memory: MailSource) => Partial<MailSource>
 
-async function setup(over: Over = () => ({})) {
-  const memory = createMemorySource({ data: seedMail({ now: new Date() }) })
+async function setup(over: Over = () => ({}), data = todoFirst()) {
+  const memory = createMemorySource({ data })
   const source: MailSource = { ...memory, ...over(memory) }
   const [todo, reading] = await Promise.all([
     memory.list({ state: 'todo' }),
@@ -263,18 +264,20 @@ const subjectField = () => document.querySelector<HTMLInputElement>('input[aria-
 
 describe('the mail page', () => {
   test('the tabs count what waits, and Done has no count', async () => {
-    const { source, counts } = await setup()
+    const { source, counts } = await setup(undefined, seedMail({ now: new Date() }))
     open({ source })
     await until(() => listed().length > 0)
     const { states, unread } = counts
     expect(tabs()).toEqual([
       `Inbox${states.todo + states.new}`,
+      'Updates',
+      `Reading${unread.reading}`,
       `Waiting${states.waiting}`,
       `Snoozed${states.snoozed}`,
       'Drafts3',
       'Sent',
-      `Reading${unread.reading}`,
       'Done',
+      'Everything',
     ])
   })
 
@@ -291,17 +294,20 @@ describe('the mail page', () => {
     await until(() => tabs().includes('Reading99+100'))
   })
 
-  test('the inbox shows all of To do before New, over their pages', async () => {
-    const { source, memory } = await setup((held) => ({
-      list: (options) => held.list({ ...options, limit: 2 }),
-    }))
-    const [todo, fresh] = await Promise.all([
-      memory.list({ state: 'todo' }),
-      memory.list({ state: 'new' }),
-    ])
+  test('the inbox shows all of New before To do, over their pages', async () => {
+    // Three of New, so the few rows drawn hold the first of To do as well.
+    const { conversations, ...rest } = seedMail({ now: new Date() })
+    const fresh = conversations.filter(({ row }) => row.state === 'new')
+    const others = conversations.filter(({ row }) => row.state !== 'new')
+    const { source, memory, todo } = await setup(
+      (held) => ({ list: (options) => held.list({ ...options, limit: 2 }) }),
+      { ...rest, conversations: [...fresh.slice(0, 3), ...others] },
+    )
+    const { items } = await memory.list({ state: 'new' })
+    expect(items).toHaveLength(3)
     open({ source })
-    const all = [...todo.items, ...fresh.items].map((row) => row.id)
-    await until(() => listed().length >= Math.min(all.length, 8))
+    const all = [...items, ...todo].map((row) => row.id)
+    await until(() => listed().length >= Math.min(all.length, 7))
     expect(listed()).toEqual(all.slice(0, listed().length))
   })
 
@@ -543,8 +549,7 @@ describe('the mail page', () => {
     await opened(first)
     await pressInMail('Done')
     await until(() => toasts.some((toast) => toast.message === 'Done'))
-    const waiting = [...document.querySelectorAll<HTMLElement>('[role="tab"]')][1]
-    await act(async () => waiting?.click())
+    await openTab('Waiting')
     await undo('Done')
     expect((await memory.conversation(first.id)).row.state).toBe('todo')
     expect(places.at(-1)).toMatchObject({ tab: 'waiting' })

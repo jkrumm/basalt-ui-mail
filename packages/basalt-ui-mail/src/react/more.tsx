@@ -27,7 +27,7 @@ const TARGETS: { label: string; verdict: Verdict }[] = [
   { label: 'New', verdict: { lane: 'people', state: 'new' } },
   { label: 'Waiting for them', verdict: { lane: 'people', state: 'waiting' } },
   { label: 'Reading', verdict: { lane: 'reading' } },
-  { label: 'Records', verdict: { lane: 'records' } },
+  { label: 'Updates', verdict: { lane: 'records' } },
   { label: 'Out of sight', verdict: { lane: 'noise' } },
 ]
 

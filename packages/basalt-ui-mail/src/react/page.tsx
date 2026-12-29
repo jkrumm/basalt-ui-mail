@@ -1,13 +1,18 @@
 /**
- * `MailPage`: the whole mail client over one `MailSource`. One bar (the tabs with their counts, and Write), the list
- * of the tab, the open mail with its reply, and its context beside it from the `wide` tier of the mail pane, else behind
- * a button. On a phone the open mail takes the whole page, and writing and the context open as full-height sheets. It
- * fills the height its parent gives it and holds its own query client; the host mounts basalt-ui's
- * `<ToastHost />` once, which carries every Undo.
+ * `MailPage`: the whole mail client over one `MailSource`. One bar (the boxes with their counts, the account filter,
+ * the search and Write), the list of the box, the open mail with its reply, and its context beside it from the `wide`
+ * tier of the mail pane, else behind a button. On a phone the open mail takes the whole page, and writing and the
+ * context open as full-height sheets. It fills the height its parent gives it and holds its own query client; the host
+ * mounts basalt-ui's `<ToastHost />` once, which carries every Undo.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ReactElement, ReactNode, RefObject } from 'react'
-import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  QueryClientProvider,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { Mail, PanelRight, SquarePen } from 'lucide-react'
 import { externalField, notify, useNow } from 'basalt-ui'
 import { createQueryClient, shotState, shouldRetryQuery } from 'basalt-ui/data'
@@ -22,7 +27,8 @@ import {
 } from 'basalt-ui/page'
 import { Button } from 'basalt-ui/ui/button'
 import { ScrollArea } from 'basalt-ui/ui/scroll-area'
-import { ControlHome } from 'basalt-ui/controls'
+import { ControlHome, filter, filters } from 'basalt-ui/controls'
+import type { ControlsSlot } from 'basalt-ui/controls'
 import { Segmented } from 'basalt-ui/ui/segmented'
 import { Sheet, SheetContent, SheetTrigger } from 'basalt-ui/ui/sheet'
 import { Skeleton } from 'basalt-ui/ui/skeleton'
@@ -42,17 +48,20 @@ import {
   conversationQuery,
   countsQuery,
   draftsQuery,
+  listQuery,
   listsQuery,
   queuedQuery,
   senderQuery,
   sendsQuery,
   stuckQuery,
 } from '../queries/index.js'
+import { BoxMenu, MAILBOXES } from './boxes.js'
+import type { BoxCount } from './boxes.js'
 import { Composer } from './composer.js'
 import { ContextColumn } from './context.js'
 import { ConversationView } from './conversation.js'
 import type { ReplyMode } from './conversation.js'
-import { DraftList } from './drafts.js'
+import { DraftList, draftsFrom } from './drafts.js'
 import { HelpSheet } from './help.js'
 import { keyOrigin, useMailKey } from './keys.js'
 import { ConversationList } from './list.js'
@@ -75,6 +84,8 @@ export type MailLocation = {
   conversation?: string | undefined
   /** A search, as `parseQuery` reads it. */
   query?: string | undefined
+  /** The id of the account the page is narrowed to. One the source does not list reads as all accounts. */
+  account?: string | undefined
 }
 
 export type MailPageProps = {
@@ -83,6 +94,12 @@ export type MailPageProps = {
   /** Controls the page. Without it the page keeps its own place, from the inbox on. */
   location?: MailLocation | undefined
   onLocationChange?: ((location: MailLocation) => void) | undefined
+  /**
+   * Who draws the way between the boxes. `tabs`: the bar holds them as tabs. `host`: the host does, from `MAILBOXES`
+   * and `location`, and the bar names the open box. On a phone the bar has one menu of the boxes either way. Default
+   * `tabs`.
+   */
+  navigation?: 'tabs' | 'host' | undefined
   /**
    * Asks the owner to unlock; true sends again, or reads a locked draft again. Without it a locked send keeps the draft
    * and a locked read offers Retry.
@@ -101,19 +118,21 @@ export type MailPageProps = {
   keyboardHelp?: boolean | undefined
 }
 
-const TABS: { value: MailTab; label: string; empty: string }[] = [
-  { value: 'inbox', label: 'Inbox', empty: 'Nothing to do.' },
-  { value: 'waiting', label: 'Waiting', empty: 'Nobody owes you an answer.' },
-  { value: 'snoozed', label: 'Snoozed', empty: 'Nothing snoozed.' },
-  { value: 'drafts', label: 'Drafts', empty: 'No drafts.' },
-  { value: 'sent', label: 'Sent', empty: 'Nothing sent yet.' },
-  {
-    value: 'reading',
-    label: 'Reading',
-    empty: 'Nothing from your newsletters. Follow more under Lists.',
-  },
-  { value: 'done', label: 'Done', empty: 'Nothing done yet.' },
-]
+/** What a box says while it holds nothing. */
+const EMPTY: Record<MailTab, string> = {
+  inbox: 'Nothing to do.',
+  updates: 'No updates.',
+  reading: 'Nothing from your newsletters. Follow more under Lists.',
+  waiting: 'Nobody owes you an answer.',
+  snoozed: 'Nothing snoozed.',
+  drafts: 'No drafts.',
+  sent: 'Nothing sent yet.',
+  done: 'Nothing done yet.',
+  all: 'No mail.',
+}
+
+/** The account filter's own value for no account: an id would name one. */
+const ALL_ACCOUNTS = '*'
 
 const MINUTE_MS = 60_000
 /** One value for "nothing on its way", so the effect that follows sends runs only when the list changes. */
@@ -152,7 +171,13 @@ export function MailPage(props: MailPageProps): ReactElement {
 type Writing = { draftId?: string | undefined; round?: number | undefined }
 
 const samePlace = (a: MailLocation, b: MailLocation): boolean =>
-  a.tab === b.tab && a.conversation === b.conversation && (a.query ?? '') === (b.query ?? '')
+  a.tab === b.tab &&
+  a.conversation === b.conversation &&
+  (a.query ?? '') === (b.query ?? '') &&
+  a.account === b.account
+
+/** Whether the way out of the lane is called Archive: nothing in a newsletter or an update is to be done. */
+const isArchived = ({ lane }: ConversationRow): boolean => lane === 'reading' || lane === 'records'
 
 /** Whether Done has something left to do on a row. */
 const isOpen = (row: ConversationRow): boolean =>
@@ -180,7 +205,14 @@ function useLocation({
 }
 
 function Screen(props: MailPageProps): ReactElement {
-  const { source, unlock, createTask, imageOrigin, keyboardHelp = true } = props
+  const {
+    source,
+    unlock,
+    createTask,
+    imageOrigin,
+    navigation = 'tabs',
+    keyboardHelp = true,
+  } = props
   const [location, go] = useLocation(props)
   const { tab, conversation: openId, query } = location
   const minute = useNow(MINUTE_MS)
@@ -197,44 +229,56 @@ function Screen(props: MailPageProps): ReactElement {
   const commitQuery = (next: string): void => go({ ...location, query: next })
   const searching = (query ?? '').trim() !== ''
 
+  const accounts = useQuery(accountsQuery(source))
+  // The filter holds until the source has answered; an account it does not list, or cannot tell, hides no mail.
+  const known = accounts.data?.some(({ id }) => id === location.account) ?? !accounts.isError
+  const account = known ? location.account : undefined
+
   // A move of the host's own, such as its Back button, leaves a new mail too.
-  const place = JSON.stringify([tab, openId])
+  const place = JSON.stringify([tab, openId, location.account])
   const [seenPlace, setSeenPlace] = useState(place)
   if (place !== seenPlace) {
     setSeenPlace(place)
     setWriting(null)
   }
 
-  const counts = useQuery(countsQuery()).data
+  const counts = useQuery(countsQuery(account)).data
   // Chrome only: a phone mounts sheets where a wider screen writes in place.
   const phone = useSizeClass() === 'compact'
   // On a phone the open mail takes the whole page, bar included.
   const bar = !phone || openId === undefined
   useWatch(source)
   const writes = useWrites(source, createTask)
-  const feed = useFeed(source, tab, query)
+  const feed = useFeed(source, tab, { query, account })
   const stuck = useQuery(stuckQuery(source)).data ?? []
   // A search lists all mail, whatever tab it was typed on.
   const drafting = tab === 'drafts' && !searching
-  const drafts = useQuery(draftsQuery(source))
+  const drafts = draftsFrom(useQuery(draftsQuery(source)).data ?? [], account)
   // Mail still on its way is no draft: Sent is where its Undo stays once the toast is dismissed.
   const queued = useQuery(queuedQuery(source)).data ?? NONE_QUEUED
   const rows = drafting ? [] : (feed.phase.data ?? [])
   const sentTab = tab === 'sent' && !searching
+  // These two boxes keep a row wherever its mail goes.
+  const keepsRows = sentTab || (tab === 'all' && !searching)
   const sends = useQuery({ ...sendsQuery(source), enabled: sentTab }).data ?? NONE_QUEUED
+  // A send names no account, so its line goes once the list of every account holds its mail, not only the filtered one.
+  const everySent = useInfiniteQuery({ ...listQuery(source, { sent: true }), enabled: sentTab })
+  const sentRows = everySent.data?.pages.flatMap((page) => page.items)
   // Before the list answered, a mail that left may be in it: only what has not left is drawn then.
   const onTop = !sentTab
     ? NONE_QUEUED
-    : unlisted(sends, rows, feed.hasMore).filter(
-        (item) => feed.phase.data !== undefined || item.status !== 'sent',
+    : unlisted(sends, sentRows ?? [], everySent.hasNextPage).filter(
+        (item) => sentRows !== undefined || item.status !== 'sent',
       )
   // A mail the list holds did leave, whatever its send was last told.
-  const left = sentTab ? heldBy(rows) : undefined
+  const left = sentTab ? heldBy(sentRows ?? []) : undefined
   const unsent = stuck.filter((item) => !left?.has(item.id))
   /** The draft of the new mail on screen, once it has one. */
   const newDraft = useRef<string | undefined>(undefined)
   // An open newsletter is only read and archived: no reply or context.
   const reading = tab === 'reading'
+  // These lanes carry no state: their mail is archived, never done or snoozed.
+  const archives = reading || tab === 'updates'
   const picked = useQuery({ ...listsQuery(source), enabled: reading }).data
 
   const open = (conversation: string | undefined, draft: Draft | null = null): void => {
@@ -263,8 +307,8 @@ function Screen(props: MailPageProps): ReactElement {
     toast: [string, string],
     leaves = true,
   ): void => {
-    // Sent keeps the row, so the open mail stays.
-    const goes = leaves && !sentTab
+    // A row that stays keeps its mail open.
+    const goes = leaves && !keepsRows
     const moves = goes && writing === null && row.id === openId
     const at = rows.findIndex((entry) => entry.id === row.id)
     const left = { ...location, conversation: at === -1 ? undefined : rows[at + 1]?.id }
@@ -281,7 +325,7 @@ function Screen(props: MailPageProps): ReactElement {
     settle(
       row,
       row.state === null ? { type: 'archive' } : { type: 'state', state: 'done' },
-      row.lane === 'reading' ? ['Archived', 'Not archived'] : ['Done', 'Not done'],
+      isArchived(row) ? ['Archived', 'Not archived'] : ['Done', 'Not done'],
     )
   const snooze = (row: ConversationRow, until: string): void =>
     settle(row, { type: 'snooze', until }, ['Snoozed', 'Not snoozed'], tab !== 'snoozed')
@@ -403,10 +447,61 @@ function Screen(props: MailPageProps): ReactElement {
   }
 
   const badge = (count = 0) => (count > 0 ? { count } : {})
-  const { label, empty } = TABS.find((entry) => entry.value === tab) ?? TABS[0]!
+  const { label } = MAILBOXES.find((entry) => entry.value === tab) ?? MAILBOXES[0]!
+  const boxCounts: Partial<Record<MailTab, BoxCount>> = {
+    inbox: badge(counts && counts.states.todo + counts.states.new),
+    waiting: badge(counts?.states.waiting),
+    snoozed: badge(counts?.states.snoozed),
+    drafts: badge(drafts.length),
+    sent: badge(queued.length),
+    reading: { ...badge(counts?.unread.reading), max: 99 },
+  }
+  /** Leaves the open mail and a new one behind, as every move between boxes and accounts does. */
+  const leaveFor = (next: Partial<MailLocation>): void => {
+    setWriting(null)
+    go({ ...location, ...next, conversation: undefined })
+  }
+  const openBox = (next: MailTab): void => leaveFor({ tab: next })
+  const boxField = externalField<MailTab>(
+    { get: () => tab, set: openBox, subscribe: () => () => {} },
+    { key: 'mail-tab', kind: 'enum', fallback: 'inbox', options: MAILBOXES },
+  )
+  const boxMenu: ControlsSlot = {
+    kind: 'controls-slot',
+    count: 1,
+    // On a phone the bar fades the end of its tab slot and cuts what leaves it: this space keeps the button and its
+    // focus ring whole.
+    render: () => (
+      <span className="inline-flex py-1 ps-1 pe-4">
+        <BoxMenu value={tab} counts={boxCounts} onChange={openBox} />
+      </span>
+    ),
+  }
+  const byAccount =
+    accounts.data !== undefined &&
+    accounts.data.length > 1 &&
+    filter(
+      externalField<string>(
+        {
+          get: () => account ?? ALL_ACCOUNTS,
+          set: (next) => leaveFor({ account: next === ALL_ACCOUNTS ? undefined : next }),
+          subscribe: () => () => {},
+        },
+        {
+          key: 'mail-account',
+          kind: 'enum',
+          fallback: ALL_ACCOUNTS,
+          options: [
+            { value: ALL_ACCOUNTS, label: 'All accounts' },
+            ...accounts.data.map(({ id, address }) => ({ value: id, label: address })),
+          ],
+        },
+      ),
+      'Account',
+    )
   const settled = !drafting && !feed.phase.isPending && !feed.phase.isError
   const nothing = drafting
-    ? !drafts.data?.length
+    ? drafts.length === 0
     : (settled && rows.length === 0 && onTop.length === 0) || feed.phase.isError
   const selected = openId !== undefined || (!phone && writing !== null)
 
@@ -419,6 +514,7 @@ function Screen(props: MailPageProps): ReactElement {
         newDraft.current = id
       }}
       draftId={held.draftId}
+      accountId={account}
       autoFocus
       unlock={unlock}
       onClose={() => setWriting(null)}
@@ -464,6 +560,7 @@ function Screen(props: MailPageProps): ReactElement {
       {drafting ? (
         <DraftList
           source={source}
+          account={account}
           activeId={(held) =>
             writing !== null
               ? (writing.draftId ?? null)
@@ -477,8 +574,8 @@ function Screen(props: MailPageProps): ReactElement {
       ) : // With a mail on its way and no row, "Nothing sent yet." would deny the line above it.
       settled && rows.length === 0 && onTop.length > 0 ? null : (
         <ConversationList
-          // The list asks for more once per row count, so each tab has its own.
-          key={`${tab}:${query ?? ''}`}
+          // The list asks for more once per row count, so each tab, account and search has its own.
+          key={`${tab}:${account ?? ''}:${query ?? ''}`}
           rows={rows}
           label={searching ? RESULTS : label}
           groups={tab === 'inbox' && !searching ? 'inbox' : 'none'}
@@ -488,9 +585,9 @@ function Screen(props: MailPageProps): ReactElement {
           // A sent mail is read here, not settled.
           onDone={tab === 'done' || sentTab ? undefined : rowAction(done)}
           // Search results mix the lanes, so they keep one word.
-          doneLabel={reading && !searching ? 'Archive' : 'Done'}
+          doneLabel={archives && !searching ? 'Archive' : 'Done'}
           onSnooze={
-            reading || sentTab
+            (archives && !searching) || sentTab
               ? undefined
               : rowAction((row) => {
                   const anchor = listPane.current?.querySelector(
@@ -509,7 +606,7 @@ function Screen(props: MailPageProps): ReactElement {
               ? 'Nothing found.'
               : reading && picked?.every((list) => !list.followed)
                 ? 'Pick the newsletters you want to read.'
-                : empty
+                : EMPTY[tab]
           }
         />
       )}
@@ -584,29 +681,13 @@ function Screen(props: MailPageProps): ReactElement {
       <Page area="mail" fill landmark>
         {bar && (
           <PageBar
-            title="Mail"
-            tabs={{
-              label: 'Mail',
-              state: externalField<MailTab>(
-                {
-                  get: () => tab,
-                  set: (next) => {
-                    setWriting(null)
-                    go({ tab: next, query })
-                  },
-                  subscribe: () => () => {},
-                },
-                { key: 'mail-tab', kind: 'enum', fallback: 'inbox', options: TABS },
-              ),
-              badges: {
-                inbox: badge(counts && counts.states.todo + counts.states.new),
-                waiting: badge(counts?.states.waiting),
-                snoozed: badge(counts?.states.snoozed),
-                drafts: badge(drafts.data?.length),
-                sent: badge(queued.length),
-                reading: { ...badge(counts?.unread.reading), max: 99 },
-              },
-            }}
+            title={navigation === 'host' && !phone ? label : 'Mail'}
+            {...(phone
+              ? { tabs: boxMenu }
+              : navigation === 'tabs' && {
+                  tabs: { label: 'Mail', state: boxField, badges: boxCounts },
+                })}
+            {...(byAccount && { controls: filters([byAccount]) })}
             search={{
               state: externalField<string>(
                 { get: () => query ?? '', set: commitQuery, subscribe: () => () => {} },
@@ -933,7 +1014,7 @@ function OpenMail({
         me={accounts?.find((account) => account.id === row.accountId)?.address}
         onReply={reading ? undefined : reply}
         onDone={canDone ? () => onDone(row) : undefined}
-        doneLabel={reading ? 'Archive' : 'Done'}
+        doneLabel={isArchived(row) ? 'Archive' : 'Done'}
         onSnooze={row.state === null ? undefined : (until) => onSnooze(row, until)}
         onShowImages={(message) => void writes.showImages(message.from.address)}
         imageOrigin={imageOrigin}

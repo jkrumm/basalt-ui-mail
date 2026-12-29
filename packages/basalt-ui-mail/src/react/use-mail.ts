@@ -19,20 +19,35 @@ import { ROUTE } from './screener.js'
 import type { Route } from './screener.js'
 import type { Verdict } from './more.js'
 
-export type MailTab = 'inbox' | 'waiting' | 'snoozed' | 'drafts' | 'sent' | 'reading' | 'done'
+export type MailTab =
+  | 'inbox'
+  | 'updates'
+  | 'reading'
+  | 'waiting'
+  | 'snoozed'
+  | 'drafts'
+  | 'sent'
+  | 'done'
+  | 'all'
 
 /** What a tab shows: one list, or for the inbox two, the second below the whole of the first. */
 const LISTINGS: Record<Exclude<MailTab, 'drafts'>, readonly [Listing, Listing?]> = {
-  inbox: [{ state: 'todo' }, { state: 'new' }],
+  inbox: [{ state: 'new' }, { state: 'todo' }],
+  updates: [{ lane: 'records' }],
   waiting: [{ state: 'waiting' }],
   snoozed: [{ state: 'snoozed' }],
   sent: [{ sent: true }],
   reading: [{ lane: 'reading' }],
   done: [{ state: 'done' }],
+  all: [{}],
 }
 
 /** What a search lists: every lane and state, in one list. */
-const SEARCHING: readonly [Listing] = [{}]
+const SEARCHING = LISTINGS.all
+
+/** Whether a listing holds a mail wherever it goes: what was sent, and everything without a search. */
+const keeps = ({ sent, lane, state, query }: Listing): boolean =>
+  sent === true || (lane === undefined && state === undefined && query === undefined)
 
 /** Whether a tab lists a mail of this lane and state. */
 export function lists(tab: MailTab, row: Pick<ConversationRow, 'lane' | 'state'>): boolean {
@@ -77,15 +92,22 @@ export type Feed = {
 /** The key of the one toast that says a further page did not come. */
 const MORE = 'mail-more'
 
+/** What a feed is narrowed to; without an account it holds every one. */
+export type FeedFilter = { query?: string | undefined; account?: string | undefined }
+
 /** The rows of a tab. The second list shows only once the first is loaded to its end, so no row lands above another. */
-export function useFeed(source: MailSource, tab: MailTab, query: string | undefined): Feed {
+export function useFeed(
+  source: MailSource,
+  tab: MailTab,
+  { query, account }: FeedFilter = {},
+): Feed {
   const searching = query !== undefined && query.trim() !== ''
   // Drafts has no list of conversations: the inbox is read on, for the counts its answer carries.
   const [one, two] = searching ? SEARCHING : LISTINGS[tab === 'drafts' ? 'inbox' : tab]
-  const search = searching ? { query } : {}
-  const first = useInfiniteQuery(listQuery(source, { ...one, ...search }))
+  const narrowed = { ...(searching && { query }), ...(account !== undefined && { account }) }
+  const first = useInfiniteQuery(listQuery(source, { ...one, ...narrowed }))
   const second = useInfiniteQuery({
-    ...listQuery(source, { ...(two ?? one), ...search }),
+    ...listQuery(source, { ...(two ?? one), ...narrowed }),
     enabled: two !== undefined,
   })
 
@@ -104,7 +126,7 @@ export function useFeed(source: MailSource, tab: MailTab, query: string | undefi
   })
 
   // What was asked for outlives a refetch that cancels the page on its way: a watch can fire at any time.
-  const feed = JSON.stringify([tab, search])
+  const feed = JSON.stringify([tab, narrowed])
   const pages = all.reduce((sum, list) => sum + (list.data?.pages.length ?? 0), 0)
   const [wanted, setWanted] = useState({ feed, pages: 0 })
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = shown.at(-1) ?? first
@@ -161,11 +183,9 @@ export function useWrites(
   const writes = useRef(0)
 
   const drop = async (id: string): Promise<void> => {
-    // The sent listing keeps a mail wherever it goes.
     const lists = {
       queryKey: [MAIL, 'list'],
-      predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
-        (queryKey[2] as Listing).sent !== true,
+      predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => !keeps(queryKey[2] as Listing),
     }
     await client.cancelQueries(lists)
     client.setQueriesData<InfiniteData<ConversationPage>>(

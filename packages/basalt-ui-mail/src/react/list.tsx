@@ -1,7 +1,7 @@
 /**
  * `ConversationList`: a mailbox's conversations as rows of sender, time, subject and one line of what the mail
  * asks (or says, or its opening words), with Done and Snooze on each row. It takes rows and callbacks and fetches
- * nothing. `groups="inbox"` files the rows under the sticky headers To do and New; `groups="none"` keeps the
+ * nothing. `groups="inbox"` files the rows under the sticky headers New and To do; `groups="none"` keeps the
  * period headers of `MailList`.
  */
 import type { ReactElement, ReactNode } from 'react'
@@ -18,7 +18,7 @@ export type ConversationListProps = {
   /** The folder the list shows: named for assistive tech and in its load error. Default `Conversations`. */
   label?: string | undefined
   rows: readonly ConversationRow[]
-  /** `inbox` files each row under To do or New; `none` under the period headers. Default `none`. */
+  /** `inbox` files each row under New or To do; `none` under the period headers. Default `none`. */
   groups?: 'inbox' | 'none' | undefined
   /** The row shown in the reader. */
   activeId?: string | null | undefined
@@ -45,6 +45,9 @@ type RowAction = NonNullable<MailListProps['actions']>[number]
 
 const TODO = { id: 'todo', label: 'To do' }
 const NEW = { id: 'new', label: 'New' }
+
+/** Why a row offers no Snooze. */
+const PEOPLE_ONLY = 'Only mail from people can be snoozed'
 
 const isToDo = (row: ConversationRow): boolean => row.state === 'todo'
 
@@ -147,8 +150,9 @@ export function ConversationList({
 }: ConversationListProps): ReactElement {
   const icons = keys ? KEYED_ICONS : ICONS
   const inbox = groups === 'inbox'
-  const ordered = inbox ? [...rows.filter(isToDo), ...rows.filter((row) => !isToDo(row))] : rows
+  const ordered = inbox ? [...rows.filter((row) => !isToDo(row)), ...rows.filter(isToDo)] : rows
   const groupById = new Map(rows.map((row) => [row.id, isToDo(row) ? TODO : NEW] as const))
+  const stateless = new Set(rows.filter((row) => row.state === null).map((row) => row.id))
   const actions: RowAction[] = []
   if (onDone) {
     const run: RowAction['run'] = (item) => onDone(item.id)
@@ -156,7 +160,9 @@ export function ConversationList({
   }
   if (onSnooze) {
     const run: RowAction['run'] = (item) => onSnooze(item.id)
-    actions.push({ id: 'snooze', label: 'Snooze', icon: icons.snooze, run })
+    // A list of every lane also holds rows that carry no state, which nothing can put off.
+    const enabled = (item: MailItem) => !stateless.has(item.id) || PEOPLE_ONLY
+    actions.push({ id: 'snooze', label: 'Snooze', icon: icons.snooze, run, enabled })
   }
 
   return (

@@ -1,4 +1,4 @@
 project: basalt-ui-mail
 kind: Added
-body: 'A new sender the owner has not decided about is asked where its mail goes: To do, Reading, Records or Out of sight, on its mail until one choice is made. Undo puts the previous route back, and Change in the context column sets the route of any sender the same way.'
+body: 'A new sender the owner has not decided about is asked where its mail goes: To do, Reading, Updates or Out of sight, on its mail until one choice is made. Undo puts the previous route back, and Change in the context column sets the route of any sender the same way.'
 time: 2026-12-27T14:30:00.000000+01:00

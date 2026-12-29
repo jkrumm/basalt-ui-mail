@@ -8,9 +8,9 @@ import type { Root } from 'react-dom/client'
 
 import { createMemorySource } from '../../src/core/index.ts'
 import type { ConversationRow, MailSource } from '../../src/core/index.ts'
-import { MailPage } from '../../src/react/index.ts'
-import type { MailLocation } from '../../src/react/index.ts'
-import { seedMail } from '../../src/seed/index.ts'
+import { MAILBOXES, MailPage } from '../../src/react/index.ts'
+import type { MailLocation, MailPageProps } from '../../src/react/index.ts'
+import { todoFirst } from '../setup/mail.ts'
 
 /** A phone's width: the size class basalt-ui reads through `matchMedia`. */
 const PHONE_PX = 390
@@ -58,14 +58,19 @@ const click = async (selector: string, text?: string): Promise<void> => {
 }
 
 const row = (id: string) => `[data-mail-open="${id}"]`
+/** The button of the bar that lists the boxes. */
+const BOXES = 'button[aria-label^="Mailbox: "]'
 const MAIL = '[data-slot="conversation-view"]'
 const SHEET = '[data-name="sheet-content"]'
 
 const tasked: string[] = []
 
 /** The page under a host that keeps the place it is told, as a router does. */
-async function open(conversation?: (todo: ConversationRow[]) => string) {
-  const source: MailSource = createMemorySource({ data: seedMail({ now: new Date() }) })
+async function open(
+  conversation?: (todo: ConversationRow[]) => string,
+  navigation?: MailPageProps['navigation'],
+) {
+  const source: MailSource = createMemorySource({ data: todoFirst() })
   const { items: todo } = await source.list({ state: 'todo' })
   const places: MailLocation[] = []
   const first: MailLocation = { tab: 'inbox', conversation: conversation?.(todo) }
@@ -74,6 +79,7 @@ async function open(conversation?: (todo: ConversationRow[]) => string) {
     return (
       <MailPage
         source={source}
+        navigation={navigation}
         location={location}
         onLocationChange={(next) => {
           places.push(next)
@@ -132,11 +138,33 @@ describe('the mail page on a phone', () => {
   test('the open mail takes the page, and its back link "Mail" clears the conversation', async () => {
     const { places } = await open((todo) => todo[0]!.id)
     await until(() => find(MAIL))
-    expect(find('[role="tab"]')).toBeUndefined()
+    expect(find(BOXES)).toBeUndefined()
     await click('[data-split-back]', 'Mail')
-    await until(() => find('[role="tab"]'))
+    await until(() => find(BOXES))
     expect(places.at(-1)?.conversation).toBeUndefined()
   })
+
+  for (const navigation of ['tabs', 'host'] as const) {
+    test(`with navigation ${navigation} one menu lists the nine boxes and opens Sent`, async () => {
+      const { places, todo } = await open(undefined, navigation)
+      await until(() => find(row(todo[0]!.id)))
+      expect(find('[role="tab"]')).toBeUndefined()
+      expect(find(BOXES)?.textContent).toBe('Inbox')
+      await click(BOXES)
+      const boxes = await until(() => {
+        const items = [...document.querySelectorAll('[role="menuitemradio"]')]
+        return items.length > 0 && items
+      })
+      expect(boxes.map((box) => box.querySelector('span')?.textContent)).toEqual(
+        MAILBOXES.map((box) => box.label),
+      )
+      expect(boxes).toHaveLength(9)
+      expect(boxes[0]?.textContent).toBe(`Inbox${todo.length}`)
+      await click('[role="menuitemradio"]', 'Sent')
+      expect(places.at(-1)?.tab).toBe('sent')
+      await until(() => find(BOXES)?.textContent === 'Sent')
+    })
+  }
 
   test('Task is in More, with no button of its own', async () => {
     const { todo } = await open((rows) => rows[0]!.id)

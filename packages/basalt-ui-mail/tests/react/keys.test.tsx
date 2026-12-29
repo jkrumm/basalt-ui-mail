@@ -98,11 +98,11 @@ async function setup(props: Partial<MailPageProps> = {}) {
       return memory.suggest(id)
     },
   }
-  const [todo, fresh] = await Promise.all([
-    memory.list({ state: 'todo' }),
+  const [fresh, todo] = await Promise.all([
     memory.list({ state: 'new' }),
+    memory.list({ state: 'todo' }),
   ])
-  const rows = [...todo.items, ...fresh.items]
+  const rows = [...fresh.items, ...todo.items]
   const place: { now: MailLocation } = { now: { tab: 'inbox' } }
   mount(
     <>
@@ -307,7 +307,7 @@ describe('the More menu', () => {
     ['New', { lane: 'people', state: 'new' }],
     ['Waiting for them', { lane: 'people', state: 'waiting' }],
     ['Reading', { lane: 'reading' }],
-    ['Records', { lane: 'records' }],
+    ['Updates', { lane: 'records' }],
     ['Out of sight', { lane: 'noise' }],
   ] as const
 

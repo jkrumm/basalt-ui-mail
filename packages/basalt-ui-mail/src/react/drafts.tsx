@@ -39,8 +39,16 @@ function toItem(draft: SavedDraft, accounts: readonly MailAccount[]): MailItem {
   }
 }
 
+/** The drafts written from an account, or all of them without one. */
+export const draftsFrom = (
+  drafts: readonly SavedDraft[],
+  account: string | undefined,
+): SavedDraft[] => drafts.filter((draft) => account === undefined || draft.accountId === account)
+
 export type DraftListProps = {
   source: MailSource
+  /** Lists only the drafts written from this account. */
+  account?: string | undefined
   /** The draft shown in the mail pane. */
   activeId: (drafts: readonly SavedDraft[]) => string | null
   onOpen: (draft: SavedDraft) => void
@@ -51,6 +59,7 @@ export type DraftListProps = {
 
 export function DraftList({
   source,
+  account,
   activeId,
   onOpen,
   onDiscard,
@@ -63,7 +72,7 @@ export function DraftList({
   const phase: MailListProps['phase'] & { data?: SavedDraft[] | undefined } = shotState(result, {
     empty: [],
   })
-  const drafts = phase.data ?? []
+  const drafts = draftsFrom(phase.data ?? [], account)
   const find = (id: string, run: (draft: SavedDraft) => void): void => {
     const draft = drafts.find((entry) => entry.id === id)
     if (draft !== undefined) run(draft)

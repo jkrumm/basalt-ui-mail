@@ -146,19 +146,19 @@ describe('the row text and the error', () => {
 })
 
 describe('the inbox groups', () => {
-  test('To do, then New, each with its count', () => {
+  test('New, then To do, each with its count', () => {
     const node = mount(
       base(
-        [row('n1', { state: 'new' }), row('t1', { state: 'todo' }), row('t2', { state: 'todo' })],
+        [row('t1', { state: 'todo' }), row('t2', { state: 'todo' }), row('n1', { state: 'new' })],
         { groups: 'inbox' },
       ),
     )
     const headers = [...node.querySelectorAll('[data-slot="mail-list-header"]')].map(textOf)
     expect(headers).toHaveLength(2)
-    expect(headers[0]).toContain('To do')
-    expect(headers[0]).toContain('2')
-    expect(headers[1]).toContain('New')
-    expect(headers[1]).toContain('1')
+    expect(headers[0]).toContain('New')
+    expect(headers[0]).toContain('1')
+    expect(headers[1]).toContain('To do')
+    expect(headers[1]).toContain('2')
   })
 })
 

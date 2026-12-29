@@ -7,14 +7,14 @@ import { MailError } from '../core/source.js'
 import type { Counts, ListOptions, MailSource } from '../core/source.js'
 import type { OutboxItem, Sender } from '../core/types.js'
 
-export type Listing = Pick<ListOptions, 'lane' | 'state' | 'query' | 'sent'>
+export type Listing = Pick<ListOptions, 'lane' | 'state' | 'query' | 'sent' | 'account'>
 
 /** The first part of every key. */
 export const MAIL = 'mail'
 
-/** The counts of the last list answer, whichever list it was. */
-export const countsQuery = () =>
-  queryOptions<Counts>({ queryKey: [MAIL, 'counts'], queryFn: skipToken })
+/** The counts of the last list answer for this account, whichever list it was; without one, of every account. */
+export const countsQuery = (account?: string) =>
+  queryOptions<Counts>({ queryKey: [MAIL, 'counts', account ?? null], queryFn: skipToken })
 
 export const listQuery = (source: MailSource, listing: Listing) =>
   infiniteQueryOptions({
@@ -24,7 +24,7 @@ export const listQuery = (source: MailSource, listing: Listing) =>
         ...listing,
         ...(pageParam !== null && { cursor: pageParam }),
       })
-      client.setQueryData(countsQuery().queryKey, page.counts)
+      client.setQueryData(countsQuery(listing.account).queryKey, page.counts)
       return page
     },
     initialPageParam: null as string | null,

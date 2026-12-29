@@ -13,7 +13,7 @@ import { MailPage } from '../../src/react/index.ts'
 import type { MailLocation, MailPageProps } from '../../src/react/index.ts'
 import { Screener } from '../../src/react/screener.tsx'
 import type { Route } from '../../src/react/screener.tsx'
-import { seedMail } from '../../src/seed/index.ts'
+import { todoFirst } from '../setup/mail.ts'
 
 afterAll(async () => {
   // Tiptap destroys an unmounted editor one tick later, while the window must still be there.
@@ -122,7 +122,7 @@ const at = (rows: ConversationRow[], index: number): ConversationRow => {
 }
 
 async function setup() {
-  const memory = createMemorySource({ data: seedMail({ now: new Date() }) })
+  const memory = createMemorySource({ data: todoFirst() })
   const { items: todo } = await memory.list({ state: 'todo' })
   return { memory, todo }
 }
@@ -135,7 +135,7 @@ describe('the screener', () => {
     if (scope === null) throw new Error('the screener is not drawn')
     expect(textOf(scope)).toContain('New sender Noor. Where should their mail go?')
     expect(textOf(scope)).toContain('Applies to every later mail from them.')
-    const labels = ['To do', 'Reading', 'Records', 'Out of sight']
+    const labels = ['To do', 'Reading', 'Updates', 'Out of sight']
     const buttons = [...scope.querySelectorAll('button')]
     expect(buttons.map(textOf)).toEqual(labels)
     for (const button of buttons) act(() => button.click())

@@ -49,6 +49,8 @@ export type ComposerProps = {
   conversation?: Conversation | undefined
   /** Opens this saved draft. Without it a new mail starts empty, and an answer takes its conversation's draft. */
   draftId?: string | undefined
+  /** The account a new mail starts from. Default the one the source marks, else the first. */
+  accountId?: string | undefined
   /** Takes focus once it is drawn: the recipients where they show, else the text. */
   autoFocus?: boolean | undefined
   /**
@@ -134,6 +136,7 @@ async function load(
   mode: DraftMode,
   conversation: Conversation | undefined,
   wanted: string | undefined,
+  from: string | undefined,
 ): Promise<Loaded> {
   const [accounts, held, outbox] = await Promise.all([
     source.accounts(),
@@ -150,7 +153,7 @@ async function load(
   const draft =
     queued === undefined && held !== undefined
       ? held
-      : freshDraft(mode, conversation && { ...conversation, draftId: null }, accounts)
+      : freshDraft(mode, conversation && { ...conversation, draftId: null }, accounts, from)
   return { draft, accounts, unconfirmed, queued, before }
 }
 
@@ -160,13 +163,15 @@ function ComposerFor(props: ComposerProps): ReactElement {
   const [round, setRound] = useState(0)
   // The conversation as first handed in is the one answered: a later read of it must not restart the draft.
   const [opened] = useState(conversation)
+  // Likewise the account: the owner picks another in the mail itself.
+  const [from] = useState(props.accountId)
 
   useEffect(() => {
     let current = true
     const read = async (): Promise<void> => {
       let next: Loaded | 'failed' | 'locked'
       try {
-        next = await load(source, mode, opened, draftId)
+        next = await load(source, mode, opened, draftId, from)
       } catch (error) {
         next = codeOf(error) === 'session-required' ? 'locked' : 'failed'
       }
@@ -176,7 +181,7 @@ function ComposerFor(props: ComposerProps): ReactElement {
     return () => {
       current = false
     }
-  }, [source, mode, opened, draftId, round])
+  }, [source, mode, opened, draftId, from, round])
 
   if (loaded === null) return <div data-slot="composer" aria-busy="true" />
   if (loaded === 'failed' || loaded === 'locked') {

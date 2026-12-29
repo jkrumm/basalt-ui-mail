@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: 'The inbox now shows New above To do, and Records is now called Updates in the Move menu and in the question about a new sender. The lane value `records` is unchanged. `MailTab` gains `updates` and `all`, so add both keys to any `Record` keyed by `MailTab`.'
+time: 2026-12-29T19:01:00.000000+01:00

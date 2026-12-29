@@ -3,7 +3,7 @@
  * mail goes, in four places, and says what a choice does; the caller writes the choice. It fetches nothing.
  */
 import type { ReactElement } from 'react'
-import { Archive, BookOpen, EyeOff, ListTodo } from 'lucide-react'
+import { Bell, BookOpen, EyeOff, ListTodo } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Button } from 'basalt-ui/ui/button'
 import { Card } from 'basalt-ui/ui/card'
@@ -15,14 +15,14 @@ export type Route = NonNullable<Sender['route']>
 export const ROUTE: Record<Route, string> = {
   todo: 'To do',
   reading: 'Reading',
-  records: 'Records',
+  records: 'Updates',
   hidden: 'Out of sight',
 }
 
 const ICON: Record<Route, LucideIcon> = {
   todo: ListTodo,
   reading: BookOpen,
-  records: Archive,
+  records: Bell,
   hidden: EyeOff,
 }
 
