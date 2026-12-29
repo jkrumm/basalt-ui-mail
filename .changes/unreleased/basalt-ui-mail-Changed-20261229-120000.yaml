@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: 'The Sending toast of a mail turns into its outcome in place, Sent, Not sent or Not confirmed, with its Undo gone, so one toast follows the mail to its end.'
+time: 2026-12-29T12:00:00.000000+01:00

@@ -75,10 +75,16 @@ export function trackSend(
     ended = true
     for (const timer of timers) clearTimeout(timer)
     unwatch?.()
-    notify.dismiss(toast)
     for (const listener of endings.get(source) ?? []) listener()
-    if (outcome === 'sent') notify('success', { key: toast, message: `Sent${to}` })
-    if (outcome !== 'failed' && outcome !== 'unconfirmed') return
+    // A keyed notify replaces the open Sending toast in place, Undo and timer included: only a cancelled mail closes it.
+    if (outcome === 'sent') {
+      notify('success', { key: toast, message: `Sent${to}` })
+      return
+    }
+    if (outcome !== 'failed' && outcome !== 'unconfirmed') {
+      notify.dismiss(toast)
+      return
+    }
     const failed = outcome === 'failed'
     notify(failed ? 'error' : 'warning', {
       key: toast,
