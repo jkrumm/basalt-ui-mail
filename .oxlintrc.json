@@ -206,7 +206,8 @@
         "Photo": "div",
         "SwatchButton": "button",
         "Belt": "div",
-        "ChangeMark": "button"
+        "ChangeMark": "button",
+        "SuggestInput": "div"
       }
     }
   }

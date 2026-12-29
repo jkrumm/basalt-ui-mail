@@ -58,11 +58,15 @@ function lineOf(row: ConversationRow): string {
 
 /** A row of a sent listing names who the owner wrote to, and when. */
 function sentItem(row: ConversationRow, { at, to }: SentMail): MailItem {
+  const [first] = to
   const line = recipientLine(to)
   return {
     id: row.id,
-    // The name alone, as in Drafts: the face takes its initials from it.
-    from: { name: line ?? 'No recipient' },
+    // The face takes its initials from the first recipient alone; the row prints "To" before the line.
+    from:
+      first === undefined || line === undefined
+        ? { name: 'No recipient' }
+        : { name: text(first.name) ?? first.address, label: `To ${line}` },
     subject: text(row.subject) ?? '(no subject)',
     snippet: row.snippet,
     at: new Date(at),

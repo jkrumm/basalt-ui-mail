@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Fixed
+body: 'A row in Sent now reads "To" before its recipient, so it no longer reads as mail from that person, and its face takes the initials of the first recipient.'
+time: 2026-12-30T00:15:00.000000+01:00

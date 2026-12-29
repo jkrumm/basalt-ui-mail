@@ -1,4 +1,4 @@
 project: basalt-ui-mail
 kind: Changed
-body: 'Requires `basalt-ui` 3.76.0 or later. Menus and popovers now open in place in the browser''s top layer, no longer in `document.body`, so CSS selectors around their triggers also match them, and on phones the open message''s recipient line wraps instead of being cut off.'
+body: 'Requires `basalt-ui` 3.80.0 or later. Menus and popovers now open in place in the browser''s top layer, no longer in `document.body`, so CSS selectors around their triggers also match them, and on phones the open message''s recipient line wraps instead of being cut off.'
 time: 2026-12-29T11:00:00.000000+01:00

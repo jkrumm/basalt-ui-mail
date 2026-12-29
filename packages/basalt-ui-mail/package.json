@@ -90,7 +90,7 @@
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.104.0",
-    "basalt-ui": "^3.76.0",
+    "basalt-ui": "^3.80.0",
     "elysia": "2.0.0-rc.5",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

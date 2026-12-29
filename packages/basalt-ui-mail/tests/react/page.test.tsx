@@ -1004,6 +1004,43 @@ describe('a send', () => {
     expect((await memory.outbox()).map((item) => item.status)).toEqual(['cancelled'])
   })
 
+  test('a Sent row says "To", and its face is the first recipient alone', async () => {
+    let shift = 0
+    const memory = createMemorySource({
+      data: seedMail({ now: new Date() }),
+      now: () => Date.now() + shift,
+    })
+    const draft = await memory.draft.save({
+      accountId: 'work',
+      conversationId: null,
+      mode: 'new',
+      to: [
+        { name: 'Vera Lind', address: 'vera@example.com' },
+        { name: 'Ben Roth', address: 'ben@example.com' },
+      ],
+      cc: [],
+      bcc: [],
+      subject: 'The roof hatch',
+      text: 'Is it open?',
+      html: null,
+      attachments: [],
+    })
+    await memory.send(draft.id, draft.version, 'to-two')
+    // Past the ten seconds it waits.
+    shift = 60_000
+    open({ source: memory, location: { tab: 'sent' } })
+    const row = await until(() =>
+      [...document.querySelectorAll('[data-slot="mail-row"]')].find((found) =>
+        textOf(found).includes('The roof hatch'),
+      ),
+    )
+    expect(row.querySelector('[data-mail-open]')?.getAttribute('aria-label')).toBe(
+      'To Vera Lind +1, The roof hatch',
+    )
+    const face = row.querySelector('[data-slot="avatar"]')!
+    expect([face.getAttribute('aria-label'), textOf(face)]).toEqual(['Vera Lind', 'VL'])
+  })
+
   test('stands on top of Sent until the list holds it, never twice', async () => {
     /** Whether the mirror has the mail; until then the sent list does not know of it. */
     let mirrored = false
