@@ -1,3 +1,3 @@
-# Sent tab and sending updates
+# A Sent tab
 
-Send now closes the mail at once, and one message follows it: Sending with Undo, then Sending, then Sent, Not sent or Not confirmed. Undo reopens the mail with everything in it. If you mount `Composer` yourself, unmount it on `onClose` and reopen the draft from the new `onOpenDraft`.
+The new Sent tab lists the mail that left, newest first, with mail still on its way on top. A `MailSource` of your own must answer `list({ sent: true })`.
