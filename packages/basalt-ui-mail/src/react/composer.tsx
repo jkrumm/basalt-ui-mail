@@ -34,7 +34,7 @@ import { textToHtml } from './editor-html.js'
 import { newKey } from './key.js'
 import { useMailKey } from './keys.js'
 import { Recipients, splitRecipients, withRecipients } from './recipients.js'
-import { trackSend } from './send.js'
+import { rememberRecipients, trackSend } from './send.js'
 import { addressLine } from './text.js'
 
 const MailEditor = lazy(() => import('./editor.js').then((m) => ({ default: m.MailEditor })))
@@ -466,8 +466,7 @@ function ComposerForm({
   /** A queued mail closes the composer: the toast reports it from here on. */
   const track = (item: OutboxItem): void => {
     lost.current = false
-    const { to, cc, bcc } = latest.current
-    trackSend(source, item, { recipients: [...to, ...cc, ...bcc], onOpenDraft })
+    trackSend(source, item, { onOpenDraft })
     if (!alive.current) return
     if (item.status === 'unconfirmed') setPhase('unconfirmed')
     else if (item.status === 'failed') {
@@ -511,6 +510,11 @@ function ComposerForm({
       setNotice('Add a recipient')
       return
     }
+    const nameAll = (): void => {
+      const { id } = latest.current
+      if (id !== undefined) rememberRecipients(source, id, [...to, ...cc, ...bcc])
+    }
+    nameAll()
     // A send whose answer was lost may have been queued: the outbox says so before anything is sent again.
     if (lost.current) {
       const queued = (await source.outbox()).findLast(
@@ -553,6 +557,8 @@ function ComposerForm({
       if (current.id === undefined || current.version === undefined) {
         throw new MailError('invalid', 'the draft is not saved')
       }
+      // A draft saved as new has another id.
+      nameAll()
       try {
         return await source.send(current.id, current.version, sendKey)
       } catch (error) {

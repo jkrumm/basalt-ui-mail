@@ -10,8 +10,6 @@ import type { Address, OutboxItem } from '../core/types.js'
 import { recipientLine } from './text.js'
 
 export type SendOptions = {
-  /** Everyone the mail goes to. Default its `to`. */
-  recipients?: readonly Address[] | undefined
   /** Opens the mail's draft: after Undo, and from Not sent or Not confirmed. */
   onOpenDraft?: ((item: OutboxItem) => void) | undefined
 }
@@ -34,6 +32,20 @@ export function watchSends(source: MailSource, onEnd: () => void): () => void {
   }
 }
 
+/** Everyone a draft goes to, per source: an outbox item names its `to` alone. */
+const addressed = new WeakMap<MailSource, Map<string, readonly Address[]>>()
+
+/** Told before the draft is sent, so whoever tracks the mail first names them all. */
+export function rememberRecipients(
+  source: MailSource,
+  draftId: string,
+  recipients: readonly Address[],
+): void {
+  const drafts = addressed.get(source) ?? new Map<string, readonly Address[]>()
+  addressed.set(source, drafts)
+  drafts.set(draftId, recipients)
+}
+
 /** Takes back a tracked mail, as its toast's Undo does. */
 export function undoSend(source: MailSource, id: string): void {
   void tracked.get(source)?.get(id)?.()
@@ -42,14 +54,14 @@ export function undoSend(source: MailSource, id: string): void {
 export function trackSend(
   source: MailSource,
   item: OutboxItem,
-  { recipients = item.to, onOpenDraft }: SendOptions = {},
+  { onOpenDraft }: SendOptions = {},
 ): void {
   const known = tracked.get(source) ?? new Map<string, () => Promise<void>>()
   tracked.set(source, known)
   if (known.has(item.id)) return
 
   const toast = `mail-send-${item.id}`
-  const line = recipientLine(recipients)
+  const line = recipientLine(addressed.get(source)?.get(item.draftId) ?? item.to)
   const to = line === undefined ? '' : ` to ${line}`
   const timers: ReturnType<typeof setTimeout>[] = []
   let unwatch: (() => void) | undefined

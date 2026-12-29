@@ -918,6 +918,22 @@ describe('a send', () => {
     expect(new Set(told().map((toast) => toast.key)).size).toBe(1)
   }, 20_000)
 
+  test('names everyone, even where the page hears of the mail before the composer does', async () => {
+    const { source, memory } = await setup((held) => ({
+      // The answer comes late, after the page has read the outbox.
+      send: async (id, version, key) => {
+        const item = await held.send(id, version, key)
+        await new Promise((done) => setTimeout(done, 200))
+        return item
+      },
+    }))
+    const draft = await saveNew(memory, { cc: [{ address: 'desk@example.org' }] })
+    open({ source })
+    await sendDraft(draft.id)
+    await until(() => toasts.some((toast) => toast.message === 'Sending to Vera +1'))
+    expect(toasts.filter((toast) => toast.message === 'Sending to Vera')).toEqual([])
+  })
+
   test('two mails on their way have a toast each', async () => {
     const { source, memory } = await setup((held) => slowSend(held, { delayMs: 5000 }))
     const first = await saveNew(memory)
