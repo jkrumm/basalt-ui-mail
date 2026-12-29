@@ -16,6 +16,7 @@ const names = [
   'HTMLFieldSetElement',
   'HTMLFormElement',
   'HTMLSelectElement',
+  'HTMLSlotElement',
   'HTMLTextAreaElement',
   'HTMLIFrameElement',
   'Element',

@@ -49,7 +49,9 @@ beforeAll(() => {
   }
 })
 
-afterAll(() => {
+afterAll(async () => {
+  // React and UI SDK run scheduled work a tick after the last unmount, while the window must still be there.
+  await new Promise((done) => setTimeout(done, 50))
   for (const [key, descriptor] of previous) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor)
     else Reflect.deleteProperty(globalThis, key)

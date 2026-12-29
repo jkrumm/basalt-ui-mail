@@ -59,7 +59,7 @@ const click = async (selector: string, text?: string): Promise<void> => {
 
 const row = (id: string) => `[data-mail-open="${id}"]`
 const MAIL = '[data-slot="conversation-view"]'
-const SHEET = '[data-slot="sheet-content"]'
+const SHEET = '[data-name="sheet-content"]'
 
 const tasked: string[] = []
 
