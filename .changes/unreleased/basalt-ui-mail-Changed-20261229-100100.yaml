@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: 'Your `MailSource` must answer `list({ sent: true })` with conversations holding a mail the owner sent, newest sent first, each with `sent` (`at`, `to`, `outboxIds`). Keep a sent outbox item at least an hour after that list names it. `mailSourceConformance` checks both.'
+time: 2026-12-29T10:01:00.000000+01:00

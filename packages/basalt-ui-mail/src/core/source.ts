@@ -60,6 +60,11 @@ export interface ListOptions {
    */
   lane?: Lane
   state?: State
+  /**
+   * True lists only conversations holding a mail the owner sent, wherever they lie (archive, trash and spam
+   * included), sorted by when the last one left, and fills `ConversationRow.sent`.
+   */
+  sent?: boolean
   /** An account id; an unknown one matches nothing. */
   account?: string
   /** What the owner typed in the search box; blank matches everything. */
@@ -101,7 +106,7 @@ export interface MailChange {
  */
 export interface MailSource {
   accounts(): Promise<MailAccount[]>
-  /** Sorted by `at` descending, then by id ascending. */
+  /** Sorted by `at` descending (`sent.at` in a `sent` listing), then by id ascending. */
   list(options?: ListOptions): Promise<ConversationPage>
   conversation(id: string): Promise<Conversation>
 
@@ -140,6 +145,10 @@ export interface MailSource {
   }
   /** Queues that version of the draft; `conflict` when the draft has moved on. */
   send(draftId: string, version: number, key: string): Promise<OutboxItem>
+  /**
+   * Every send. A `sent` item stays at least until an hour after the `sent` listing names its id in
+   * `ConversationRow.sent.outboxIds`, so a page can show the mail until the list holds it, and never twice.
+   */
   outbox(): Promise<OutboxItem[]>
 
   senders: {

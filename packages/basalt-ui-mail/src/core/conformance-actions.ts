@@ -375,6 +375,28 @@ const CASES: [name: string, body: Body, data?: () => MailData][] = [
     },
   ],
   [
+    'sent-hand-over',
+    async ({ source, advance }) => {
+      /** The ids of the rows that hold the send, among all the sent list's. */
+      const holding = async (outboxId: string): Promise<string[]> =>
+        (await source.list({ sent: true })).items
+          .filter((entry) => entry.sent?.outboxIds.includes(outboxId))
+          .map((entry) => entry.id)
+      const draft = await source.draft.save(reply())
+      const item = await source.send(draft.id, draft.version, newKey())
+      equal(await holding(item.id), [], 'a queued mail is not listed')
+      await advance(20_000)
+      equal(await holding(item.id), ['hello'], 'listed once it left')
+      const [first] = (await source.list({ sent: true })).items
+      equal([first?.id, first?.sent?.to], ['hello', draft.to], 'the newest, with its recipients')
+      equal(
+        (await source.outbox()).find((entry) => entry.id === item.id)?.status,
+        'sent',
+        'the outbox keeps it',
+      )
+    },
+  ],
+  [
     'send-once',
     async ({ source, advance }) => {
       const draft = await source.draft.save(reply({ text: 'Does Friday work?' }))

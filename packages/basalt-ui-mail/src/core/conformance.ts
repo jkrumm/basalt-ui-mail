@@ -3,6 +3,7 @@
 
 import {
   cases,
+  check,
   conversation,
   equal,
   fails,
@@ -10,11 +11,13 @@ import {
   ids,
   IN_ORDER,
   mailbox,
+  message,
+  OWNER,
   show,
 } from './conformance-kit.js'
 import type { Body, ConformanceCase, ConformanceHarness } from './conformance-kit.js'
 import type { ConversationPage, ListOptions } from './source.js'
-import type { MailData } from './types.js'
+import type { Conversation, MailData } from './types.js'
 
 export type { ConformanceCase, ConformanceHarness } from './conformance-kit.js'
 
@@ -35,7 +38,62 @@ function longMailbox(): MailData {
   }
 }
 
+/** A mailbox with the owner's mail in three conversations, one of them in the trash. */
+function sentMailbox(): MailData {
+  const box = mailbox()
+  const mine = (
+    id: string,
+    sentAt: string,
+    at: string,
+    folder: 'inbox' | 'trash',
+  ): Conversation => {
+    const found = conversation(id, at, { folder })
+    const out = message(`${id}-out`, found.row, {
+      from: OWNER,
+      to: [{ name: 'Ada Poe', address: 'ada@example.org' }],
+      cc: [{ name: null, address: 'desk@example.org' }],
+      at: sentAt,
+      outgoing: true,
+    })
+    return { ...found, messages: [out, ...found.messages] }
+  }
+  box.conversations.push(
+    // The answer came long after the owner wrote: the sent list goes by the owner's mail.
+    mine('asked', '2026-03-01T06:00:00.000Z', '2026-03-07T08:00:00.000Z', 'inbox'),
+    mine('binned', '2026-03-05T06:00:00.000Z', '2026-03-05T07:00:00.000Z', 'trash'),
+  )
+  return box
+}
+
 const CASES: [name: string, body: Body, data?: () => MailData][] = [
+  [
+    'list-sent',
+    async ({ source }) => {
+      const page = await source.list({ sent: true })
+      equal(ids(page), ['binned', 'offer', 'asked'], 'by when the owner last wrote')
+      equal(
+        page.items.map((row) => row.sent?.at),
+        ['2026-03-05T06:00:00.000Z', '2026-03-04T09:00:00.000Z', '2026-03-01T06:00:00.000Z'],
+        'sent.at',
+      )
+      equal(
+        page.items[0]?.sent?.to.map((entry) => entry.address),
+        ['ada@example.org', 'desk@example.org'],
+        'sent.to',
+      )
+      const first = await source.list({ sent: true, limit: 2 })
+      check(first.next !== null, 'a second page')
+      const second = await source.list({ sent: true, limit: 2, cursor: first.next })
+      equal([ids(first), ids(second), second.next], [['binned', 'offer'], ['asked'], null], 'paged')
+      equal(page.counts, (await source.list()).counts, 'counts')
+      equal(
+        (await source.list()).items.filter((row) => row.sent !== undefined),
+        [],
+        'no other listing fills sent',
+      )
+    },
+    sentMailbox,
+  ],
   [
     'accounts',
     async ({ source }, data) => {

@@ -7,7 +7,7 @@ import { MailError } from '../core/source.js'
 import type { Counts, ListOptions, MailSource } from '../core/source.js'
 import type { OutboxItem, Sender } from '../core/types.js'
 
-export type Listing = Pick<ListOptions, 'lane' | 'state' | 'query'>
+export type Listing = Pick<ListOptions, 'lane' | 'state' | 'query' | 'sent'>
 
 /** The first part of every key. */
 export const MAIL = 'mail'
@@ -61,6 +61,10 @@ export const senderQuery = (source: MailSource, address: string) =>
       }
     },
   })
+
+/** Every send, read in one answer so that a mail's steps follow each other without a gap. */
+export const sendsQuery = (source: MailSource) =>
+  queryOptions({ queryKey: [MAIL, 'outbox', 'all'], queryFn: () => source.outbox() })
 
 /** The mails still waiting or on their way. */
 export const queuedQuery = (source: MailSource) =>

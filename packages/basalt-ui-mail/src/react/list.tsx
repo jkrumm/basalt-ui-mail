@@ -10,9 +10,9 @@ import type { MailItem, MailListProps } from 'basalt-ui/cards'
 import { MailList } from 'basalt-ui/cards'
 import { Tooltip } from 'basalt-ui/ui/tooltip'
 import { VirtualList } from 'basalt-ui/ui/virtual-list'
-import type { ConversationRow } from '../core/types.js'
+import type { ConversationRow, SentMail } from '../core/types.js'
 import { keyed } from './keys.js'
-import { named as text } from './text.js'
+import { named as text, recipientLine } from './text.js'
 
 export type ConversationListProps = {
   /** The folder the list shows: named for assistive tech and in its load error. Default `Conversations`. */
@@ -53,7 +53,21 @@ function lineOf(row: ConversationRow): string {
   return text(row.insight?.ask) ?? text(row.insight?.summary) ?? row.snippet
 }
 
+/** A row of a sent listing names who the owner wrote to, and when. */
+function sentItem(row: ConversationRow, { at, to }: SentMail): MailItem {
+  const line = recipientLine(to)
+  return {
+    id: row.id,
+    // The name alone, as in Drafts: the face takes its initials from it.
+    from: { name: line ?? 'No recipient' },
+    subject: text(row.subject) ?? '(no subject)',
+    snippet: row.snippet,
+    at: new Date(at),
+  }
+}
+
 function toItem(row: ConversationRow): MailItem {
+  if (row.sent !== undefined) return sentItem(row, row.sent)
   return {
     id: row.id,
     from: { name: text(row.from.name) ?? row.from.address },

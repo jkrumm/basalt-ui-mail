@@ -6,7 +6,7 @@ import type { MemoryControls, SendEnd } from './memory-actions.js'
 import { matchesQuery } from './query.js'
 import { DEFAULT_LIMIT, MailError } from './source.js'
 import type { ConversationPage, Counts, ListOptions, MailSource } from './source.js'
-import type { Conversation, ConversationRow, MailData } from './types.js'
+import type { Conversation, ConversationRow, MailData, Message } from './types.js'
 
 export interface MemorySourceOptions {
   /** Copied: the source never changes the caller's object. */
@@ -48,6 +48,19 @@ function parseCursor(cursor: string): Position {
   throw new MailError('invalid', 'the cursor is not one this source gave out')
 }
 
+type Listed = { conversation: Conversation; position: Position; sent?: Message }
+
+/** Where a conversation stands in a listing; null where a `sent` listing leaves it out. */
+function listed(conversation: Conversation, sentOnly: boolean): Listed | null {
+  if (!sentOnly) return { conversation, position: positionOf(conversation) }
+  const sent = conversation.messages
+    .filter((message) => message.outgoing)
+    .toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    .at(-1)
+  if (sent === undefined) return null
+  return { conversation, position: [Date.parse(sent.at), conversation.row.id], sent }
+}
+
 /** Whether a row is in its lane's list without a search: what left the inbox stays only among people. */
 function inLane({ lane, folder }: ConversationRow): boolean {
   return lane === 'people' || folder === 'inbox'
@@ -71,7 +84,7 @@ function count(entries: readonly Conversation[]): Counts {
 
 export function createMemorySource(options: MemorySourceOptions): MailSource & MemoryControls {
   const data = clone(options.data)
-  const { tick, draftId, ...writes } = createMemoryWrites({
+  const { tick, draftId, sentBy, ...writes } = createMemoryWrites({
     data,
     now: options.now ?? Date.now,
     session: options.session ?? (() => true),
@@ -79,7 +92,7 @@ export function createMemorySource(options: MemorySourceOptions): MailSource & M
   })
 
   const list = async (filter: ListOptions = {}): Promise<ConversationPage> => {
-    const { lane, state, account, query = '' } = filter
+    const { lane, state, account, query = '', sent = false } = filter
     const size = pageSize(filter.limit ?? DEFAULT_LIMIT)
     const after = filter.cursor === undefined ? null : parseCursor(filter.cursor)
     tick()
@@ -88,22 +101,31 @@ export function createMemorySource(options: MemorySourceOptions): MailSource & M
       ({ row }) => account === undefined || row.accountId === account,
     )
     const rest = inAccount
-      .filter((conversation) => {
-        const { row, messages } = conversation
+      .flatMap((conversation) => listed(conversation, sent) ?? [])
+      .filter(({ conversation: { row, messages }, position }) => {
         return (
-          (after === null || compare(positionOf(conversation), after) > 0) &&
+          (after === null || compare(position, after) > 0) &&
           (lane === undefined || row.lane === lane) &&
-          (lane === undefined || query.trim() !== '' || inLane(row)) &&
+          (lane === undefined || sent || query.trim() !== '' || inLane(row)) &&
           (state === undefined || row.state === state) &&
           matchesQuery(row, messages, query)
         )
       })
-      .toSorted((a, b) => compare(positionOf(a), positionOf(b)))
+      .toSorted((a, b) => compare(a.position, b.position))
     const page = rest.slice(0, size)
     const last = page.at(-1)
     return {
-      items: page.map(({ row }) => clone(row)),
-      next: last !== undefined && rest.length > size ? JSON.stringify(positionOf(last)) : null,
+      items: page.map(({ conversation: { row }, sent: mail }) =>
+        clone(
+          mail === undefined
+            ? row
+            : {
+                ...row,
+                sent: { at: mail.at, to: [...mail.to, ...mail.cc], outboxIds: sentBy(row.id) },
+              },
+        ),
+      ),
+      next: last !== undefined && rest.length > size ? JSON.stringify(last.position) : null,
       counts: count(inAccount),
     }
   }

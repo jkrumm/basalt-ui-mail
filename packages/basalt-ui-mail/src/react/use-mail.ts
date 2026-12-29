@@ -19,13 +19,14 @@ import { ROUTE } from './screener.js'
 import type { Route } from './screener.js'
 import type { Verdict } from './more.js'
 
-export type MailTab = 'inbox' | 'waiting' | 'snoozed' | 'drafts' | 'reading' | 'done'
+export type MailTab = 'inbox' | 'waiting' | 'snoozed' | 'drafts' | 'sent' | 'reading' | 'done'
 
 /** What a tab shows: one list, or for the inbox two, the second below the whole of the first. */
 const LISTINGS: Record<Exclude<MailTab, 'drafts'>, readonly [Listing, Listing?]> = {
   inbox: [{ state: 'todo' }, { state: 'new' }],
   waiting: [{ state: 'waiting' }],
   snoozed: [{ state: 'snoozed' }],
+  sent: [{ sent: true }],
   reading: [{ lane: 'reading' }],
   done: [{ state: 'done' }],
 }
@@ -37,6 +38,8 @@ const SEARCHING: readonly [Listing] = [{}]
 export function lists(tab: MailTab, row: Pick<ConversationRow, 'lane' | 'state'>): boolean {
   // Drafts lists unsent mail, which no conversation row is.
   if (tab === 'drafts') return false
+  // What was sent stays sent, wherever the mail is moved.
+  if (tab === 'sent') return true
   return LISTINGS[tab].some(
     (listing) =>
       listing !== undefined &&
@@ -158,7 +161,12 @@ export function useWrites(
   const writes = useRef(0)
 
   const drop = async (id: string): Promise<void> => {
-    const lists = { queryKey: [MAIL, 'list'] }
+    // The sent listing keeps a mail wherever it goes.
+    const lists = {
+      queryKey: [MAIL, 'list'],
+      predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+        (queryKey[2] as Listing).sent !== true,
+    }
     await client.cancelQueries(lists)
     client.setQueriesData<InfiniteData<ConversationPage>>(
       lists,

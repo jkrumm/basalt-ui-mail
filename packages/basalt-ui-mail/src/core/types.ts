@@ -68,6 +68,17 @@ export interface ConversationRow {
   /** Who decided lane and state. */
   setBy: 'rule' | 'model' | 'owner' | 'provider'
   insight: Insight | null
+  /** Set on the rows of a `sent` listing and on no other: the owner's last mail in the conversation. */
+  sent?: SentMail
+}
+
+export interface SentMail {
+  /** When the owner's last mail here left. */
+  at: string
+  /** Who it went to, in To and Cc. */
+  to: Address[]
+  /** The ids of the outbox items whose mail this conversation holds. */
+  outboxIds: string[]
 }
 
 export interface Attachment {

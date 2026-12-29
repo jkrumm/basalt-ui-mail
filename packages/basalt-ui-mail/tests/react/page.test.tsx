@@ -272,6 +272,7 @@ describe('the mail page', () => {
       `Waiting${states.waiting}`,
       `Snoozed${states.snoozed}`,
       'Drafts3',
+      'Sent',
       `Reading${unread.reading}`,
       'Done',
     ])
@@ -563,7 +564,12 @@ describe('the mail page', () => {
       text: 'Here it is',
       attachments: [],
     })
-    const item = { id: 'o1', draftId: draft.id, subject: draft.subject } as OutboxItem
+    const item = {
+      id: 'o1',
+      draftId: draft.id,
+      subject: draft.subject,
+      to: [],
+    } as unknown as OutboxItem
     const source: MailSource = {
       ...memory,
       outbox: async () => [
@@ -619,7 +625,12 @@ describe('the mail page', () => {
       text: 'Yes, gladly',
       attachments: [],
     })
-    const item = { id: 'o1', draftId: draft.id, subject: draft.subject } as OutboxItem
+    const item = {
+      id: 'o1',
+      draftId: draft.id,
+      subject: draft.subject,
+      to: [],
+    } as unknown as OutboxItem
     open({ source: { ...memory, outbox: async () => [{ ...item, status: 'failed' }] } })
     await press('Open draft')
     await opened(row)
@@ -650,7 +661,12 @@ describe('the mail page', () => {
       text: 'Yes, gladly',
       attachments: [],
     })
-    const item = { id: 'o1', draftId: draft.id, subject: draft.subject } as OutboxItem
+    const item = {
+      id: 'o1',
+      draftId: draft.id,
+      subject: draft.subject,
+      to: [],
+    } as unknown as OutboxItem
     let locked = true
     let asked = 0
     open({
@@ -966,11 +982,12 @@ describe('a send', () => {
     expect((await memory.outbox()).map((item) => item.status)).toEqual(['cancelled'])
   })
 
-  test('Drafts keeps the Undo while the mail waits', async () => {
+  test('Sent keeps the Undo while the mail waits', async () => {
     const { source, memory } = await setup()
     const draft = await saveNew(memory)
     open({ source })
     await sendDraft(draft.id)
+    await openTab('Sent')
     const undoButton = await until(() =>
       [...document.querySelectorAll<HTMLButtonElement>('[data-slot="mail-sending"] button')].find(
         (button) => /^Undo · \d+ s$/.test(textOf(button)),
@@ -982,7 +999,46 @@ describe('a send', () => {
     expect((await memory.outbox()).map((item) => item.status)).toEqual(['cancelled'])
   })
 
-  test('that ends without a word to watchers leaves Drafts and shows as unsent', async () => {
+  test('stands on top of Sent until the list holds it, never twice', async () => {
+    /** Whether the mirror has the mail; until then the sent list does not know of it. */
+    let mirrored = false
+    let tell = () => {}
+    let shift = 0
+    const memory = createMemorySource({
+      data: seedMail({ now: new Date() }),
+      now: () => Date.now() + shift,
+    })
+    const source: MailSource = {
+      ...memory,
+      list: async (options) => {
+        const page = await memory.list(options)
+        if (options?.sent !== true || mirrored) return page
+        return { ...page, items: page.items.filter((row) => row.subject !== 'The ladders') }
+      },
+      watch: (onChange) => {
+        tell = () => onChange({ ids: null })
+        return memory.watch(onChange)
+      },
+    }
+    const draft = await saveNew(memory)
+    const sent = await memory.send(draft.id, draft.version, 'on-top')
+    // Past the ten seconds it waits.
+    shift = 60_000
+    open({ source, location: { tab: 'sent' } })
+    const line = () => document.querySelector('[data-slot="mail-sending"]')
+    await until(line)
+    expect(textOf(line()!)).toBe('SentTo VeraThe ladders')
+    const held = (await memory.list({ sent: true })).items[0]!
+    expect(held.sent?.outboxIds).toContain(sent.id)
+    await until(() => listed().length > 0)
+    expect(listed()).not.toContain(held.id)
+    mirrored = true
+    await act(async () => tell())
+    await until(() => line() === null)
+    expect(listed().filter((id) => id === held.id)).toHaveLength(1)
+  })
+
+  test('that ends without a word to watchers leaves Sent and shows as unsent', async () => {
     let id = ''
     const { source, memory } = await setup((held) => ({
       ...slowSend(held, { end: 'failed', afterMs: 1000 }),
@@ -993,6 +1049,7 @@ describe('a send', () => {
     id = draft.id
     open({ source })
     await sendDraft(draft.id)
+    await openTab('Sent')
     await until(() => document.querySelector('[data-slot="mail-sending"]'))
     await later(() => document.querySelector('[data-slot="mail-stuck"]') !== null)
     expect(document.querySelector('[data-slot="mail-sending"]')).toBeNull()

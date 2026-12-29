@@ -29,6 +29,7 @@ const LISTED: Record<MailTab, ListOptions[]> = {
   snoozed: [{ state: 'snoozed' }],
   // Unsent mail, not conversations: there is no first one to open.
   drafts: [],
+  sent: [{ sent: true }],
   reading: [{ lane: 'reading' }],
   done: [{ state: 'done' }],
 }

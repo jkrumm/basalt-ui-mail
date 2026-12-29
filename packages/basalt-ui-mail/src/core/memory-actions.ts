@@ -62,6 +62,8 @@ export type MemoryWrites = Writes & {
   tick(): void
   /** The newest unsent draft of a conversation, else what its data names. */
   draftId(conversation: Conversation): string | null
+  /** The ids of the outbox items whose mail went into a conversation. */
+  sentBy(conversationId: string): string[]
 }
 
 // Every supported runtime has it, but the core is typed without DOM and Node.
@@ -123,7 +125,8 @@ export function createMemoryWrites({ data, now, session, outcome }: MemoryState)
   const drafts = new Map<string, SavedDraft>(
     (data.drafts ?? []).toReversed().map((draft) => [draft.id, draft]),
   )
-  const outbox: { item: OutboxItem; draft: SavedDraft }[] = []
+  /** `left`: the conversation a sent mail went into. */
+  const outbox: { item: OutboxItem; draft: SavedDraft; left?: string }[] = []
   let serial = 0
 
   const nextId = (kind: string): string => `${kind}-m${++serial}`
@@ -228,13 +231,15 @@ export function createMemoryWrites({ data, now, session, outcome }: MemoryState)
     }
     /** A draft that is no conversation's yet stayed behind: anything may have changed. */
     let loose = false
-    for (const { item, draft } of outbox) {
+    for (const entry of outbox) {
+      const { item, draft } = entry
       if (item.status !== 'queued' || Date.parse(item.sendAt) > time) continue
       item.status = outcome
       if (outcome !== 'sent') item.reason = REASONS[outcome]
       if (outcome === 'sent') {
         drafts.delete(draft.id)
-        changed.push(leave(draft, item.sendAt))
+        entry.left = leave(draft, item.sendAt)
+        changed.push(entry.left)
       } else if (draft.conversationId === null) loose = true
       else changed.push(draft.conversationId)
     }
@@ -679,5 +684,7 @@ export function createMemoryWrites({ data, now, session, outcome }: MemoryState)
     watch,
     tick,
     draftId,
+    sentBy: (conversationId) =>
+      outbox.filter(({ left }) => left === conversationId).map(({ item }) => item.id),
   }
 }

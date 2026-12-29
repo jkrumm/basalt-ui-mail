@@ -1,3 +1,3 @@
-# Send closes the mail, and one message follows it
+# Sent tab and sending updates
 
-Send now closes the mail at once, and one message follows it to the end: Sending with Undo, then Sending, then Sent, Not sent or Not confirmed. Undo opens the mail again with everything in it. If you mount `Composer` yourself, unmount it on `onClose` and open the draft again from the new `onOpenDraft`.
+Send now closes the mail at once, and one message follows it: Sending with Undo, then Sending, then Sent, Not sent or Not confirmed. Undo reopens the mail with everything in it. If you mount `Composer` yourself, unmount it on `onClose` and reopen the draft from the new `onOpenDraft`.

@@ -103,7 +103,8 @@ function listOptions(url: URL): ListOptions {
   const options: Record<string, string | number> = Object.fromEntries(url.searchParams)
   const limit = url.searchParams.get('limit')
   if (limit !== null) options['limit'] = Number(limit)
-  return options
+  const { sent, ...rest } = options
+  return { ...rest, ...(sent === 'true' && { sent: true }) }
 }
 
 interface Call {

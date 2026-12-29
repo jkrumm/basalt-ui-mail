@@ -20,7 +20,6 @@ import {
   SplitPage,
   useSizeClass,
 } from 'basalt-ui/page'
-import { Badge } from 'basalt-ui/ui/badge'
 import { Button } from 'basalt-ui/ui/button'
 import { ScrollArea } from 'basalt-ui/ui/scroll-area'
 import { ControlHome } from 'basalt-ui/controls'
@@ -46,6 +45,7 @@ import {
   listsQuery,
   queuedQuery,
   senderQuery,
+  sendsQuery,
   stuckQuery,
 } from '../queries/index.js'
 import { Composer } from './composer.js'
@@ -62,7 +62,7 @@ import type { MoreAct, Verdict } from './more.js'
 import { ListsBar } from './reading.js'
 import { Screener } from './screener.js'
 import { trackSend, watchSends } from './send.js'
-import { SendingLine } from './sending.js'
+import { SendingLine, StuckLine, heldBy, unlisted } from './sending.js'
 import { SnoozeMenu } from './snooze.js'
 import { named } from './text.js'
 import { lists, useFeed, useWatch, useWrites } from './use-mail.js'
@@ -106,6 +106,7 @@ const TABS: { value: MailTab; label: string; empty: string }[] = [
   { value: 'waiting', label: 'Waiting', empty: 'Nobody owes you an answer.' },
   { value: 'snoozed', label: 'Snoozed', empty: 'Nothing snoozed.' },
   { value: 'drafts', label: 'Drafts', empty: 'No drafts.' },
+  { value: 'sent', label: 'Sent', empty: 'Nothing sent yet.' },
   {
     value: 'reading',
     label: 'Reading',
@@ -216,9 +217,20 @@ function Screen(props: MailPageProps): ReactElement {
   // A search lists all mail, whatever tab it was typed on.
   const drafting = tab === 'drafts' && !searching
   const drafts = useQuery(draftsQuery(source))
-  // Mail still on its way is no draft, and Drafts is where its Undo stays once the toast is dismissed.
+  // Mail still on its way is no draft: Sent is where its Undo stays once the toast is dismissed.
   const queued = useQuery(queuedQuery(source)).data ?? NONE_QUEUED
   const rows = drafting ? [] : (feed.phase.data ?? [])
+  const sentTab = tab === 'sent' && !searching
+  const sends = useQuery({ ...sendsQuery(source), enabled: sentTab }).data ?? NONE_QUEUED
+  // Before the list answered, a mail that left may be in it: only what has not left is drawn then.
+  const onTop = !sentTab
+    ? NONE_QUEUED
+    : unlisted(sends, rows, feed.hasMore).filter(
+        (item) => feed.phase.data !== undefined || item.status !== 'sent',
+      )
+  // A mail the list holds did leave, whatever its send was last told.
+  const left = sentTab ? heldBy(rows) : undefined
+  const unsent = stuck.filter((item) => !left?.has(item.id))
   /** The draft of the new mail on screen, once it has one. */
   const newDraft = useRef<string | undefined>(undefined)
   // An open newsletter is only read and archived: no reply or context.
@@ -251,7 +263,9 @@ function Screen(props: MailPageProps): ReactElement {
     toast: [string, string],
     leaves = true,
   ): void => {
-    const moves = leaves && writing === null && row.id === openId
+    // Sent keeps the row, so the open mail stays.
+    const goes = leaves && !sentTab
+    const moves = goes && writing === null && row.id === openId
     const at = rows.findIndex((entry) => entry.id === row.id)
     const left = { ...location, conversation: at === -1 ? undefined : rows[at + 1]?.id }
     if (moves) open(left.conversation)
@@ -259,7 +273,8 @@ function Screen(props: MailPageProps): ReactElement {
       const now = latest.current
       if (moves && now.writing === null && samePlace(now.location, left)) now.open(row.id)
     }
-    void writes.settle(row, change, { done: toast[0], failed: toast[1] }, { leaves, onUndone })
+    const how = { leaves: goes, onUndone }
+    void writes.settle(row, change, { done: toast[0], failed: toast[1] }, how)
   }
   // A lane without states has no Done of its own: what is read there leaves the inbox.
   const done = (row: ConversationRow): void =>
@@ -352,7 +367,7 @@ function Screen(props: MailPageProps): ReactElement {
       (item: OutboxItem): void =>
         void reopen.current(item),
   )
-  // How a send ended may show in Drafts, the lists and the line of unsent mail.
+  // How a send ended may show in Sent, Drafts, the lists and the line of unsent mail.
   const client = useQueryClient()
   useEffect(
     () => watchSends(source, () => void client.invalidateQueries({ queryKey: [MAIL] })),
@@ -391,8 +406,8 @@ function Screen(props: MailPageProps): ReactElement {
   const { label, empty } = TABS.find((entry) => entry.value === tab) ?? TABS[0]!
   const settled = !drafting && !feed.phase.isPending && !feed.phase.isError
   const nothing = drafting
-    ? !drafts.data?.length && queued.length === 0
-    : (settled && rows.length === 0) || feed.phase.isError
+    ? !drafts.data?.length
+    : (settled && rows.length === 0 && onTop.length === 0) || feed.phase.isError
   const selected = openId !== undefined || (!phone && writing !== null)
 
   const newMail = (held: Writing): ReactNode => (
@@ -424,10 +439,12 @@ function Screen(props: MailPageProps): ReactElement {
       }
       className="flex min-h-0 flex-1 flex-col"
     >
-      {stuck.map((item) => (
+      {unsent.map((item) => (
         <StuckLine key={item.id} item={item} onOpen={() => void openDraft(item)} />
       ))}
-      {drafting && queued.map((item) => <SendingLine key={item.id} source={source} item={item} />)}
+      {onTop.map((item) => (
+        <SendingLine key={item.id} source={source} item={item} />
+      ))}
       {reading && !searching && <ListsBar source={source} />}
       {searching && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
@@ -445,22 +462,20 @@ function Screen(props: MailPageProps): ReactElement {
         </div>
       )}
       {drafting ? (
-        // With a mail on its way and no draft, "No drafts." would deny the row above it.
-        queued.length > 0 && !drafts.data?.length ? null : (
-          <DraftList
-            source={source}
-            activeId={(held) =>
-              writing !== null
-                ? (writing.draftId ?? null)
-                : (held.find((draft) => draft.conversationId === openId)?.id ?? null)
-            }
-            onOpen={(draft) => void openDraft({ draftId: draft.id })}
-            onDiscard={(draft) => void discardDraft(draft)}
-            now={now}
-            unlock={unlock}
-          />
-        )
-      ) : (
+        <DraftList
+          source={source}
+          activeId={(held) =>
+            writing !== null
+              ? (writing.draftId ?? null)
+              : (held.find((draft) => draft.conversationId === openId)?.id ?? null)
+          }
+          onOpen={(draft) => void openDraft({ draftId: draft.id })}
+          onDiscard={(draft) => void discardDraft(draft)}
+          now={now}
+          unlock={unlock}
+        />
+      ) : // With a mail on its way and no row, "Nothing sent yet." would deny the line above it.
+      settled && rows.length === 0 && onTop.length > 0 ? null : (
         <ConversationList
           // The list asks for more once per row count, so each tab has its own.
           key={`${tab}:${query ?? ''}`}
@@ -470,11 +485,12 @@ function Screen(props: MailPageProps): ReactElement {
           activeId={writing === null ? openId : null}
           keys
           onOpen={(id) => open(id)}
-          onDone={tab === 'done' ? undefined : rowAction(done)}
+          // A sent mail is read here, not settled.
+          onDone={tab === 'done' || sentTab ? undefined : rowAction(done)}
           // Search results mix the lanes, so they keep one word.
           doneLabel={reading && !searching ? 'Archive' : 'Done'}
           onSnooze={
-            reading
+            reading || sentTab
               ? undefined
               : rowAction((row) => {
                   const anchor = listPane.current?.querySelector(
@@ -586,7 +602,8 @@ function Screen(props: MailPageProps): ReactElement {
                 inbox: badge(counts && counts.states.todo + counts.states.new),
                 waiting: badge(counts?.states.waiting),
                 snoozed: badge(counts?.states.snoozed),
-                drafts: badge((drafts.data?.length ?? 0) + queued.length),
+                drafts: badge(drafts.data?.length),
+                sent: badge(queued.length),
                 reading: { ...badge(counts?.unread.reading), max: 99 },
               },
             }}
@@ -657,27 +674,6 @@ function FullSheet({
         </ScrollArea>
       </SheetContent>
     </Sheet>
-  )
-}
-
-/** A mail that did not leave, or may not have: its subject and the way back to its draft. */
-function StuckLine({ item, onOpen }: { item: OutboxItem; onOpen: () => void }): ReactElement {
-  const failed = item.status === 'failed'
-  return (
-    <div
-      role="status"
-      data-slot="mail-stuck"
-      className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2 text-sm"
-    >
-      <Badge tone={failed ? 'bad' : 'warn'}>{failed ? 'Not sent' : 'Not confirmed'}</Badge>
-      <span className="min-w-0 flex-1 truncate">
-        {[named(item.subject) ?? '(no subject)', named(item.reason)].filter(Boolean).join(' · ')}
-      </span>
-      <Button variant="secondary" size="sm" onClick={onOpen}>
-        <SquarePen />
-        Open draft
-      </Button>
-    </div>
   )
 }
 

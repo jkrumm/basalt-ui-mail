@@ -71,6 +71,9 @@ export const RowSchema = t.Object({
   snoozeUntil: t.Optional(text()),
   setBy: literals(['rule', 'model', 'owner', 'provider']),
   insight: t.Union([InsightSchema, t.Null()]),
+  sent: t.Optional(
+    t.Object({ at: text(), to: t.Array(AddressSchema), outboxIds: t.Array(text()) }),
+  ),
 })
 
 export const AttachmentSchema = t.Object({
@@ -203,6 +206,7 @@ export const ListQuery = t.Object({
   state: t.Optional(State),
   account: t.Optional(text()),
   query: t.Optional(text()),
+  sent: t.Optional(text()),
   cursor: t.Optional(text()),
   limit: t.Optional(text()),
 })

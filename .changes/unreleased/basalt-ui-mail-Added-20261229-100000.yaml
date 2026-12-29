@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'The new Sent tab lists the mail that left, newest first, with mail still on its way on top. A waiting mail''s Undo has moved here from Drafts.'
+time: 2026-12-29T10:00:00.000000+01:00
