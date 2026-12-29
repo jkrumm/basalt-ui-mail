@@ -48,13 +48,21 @@ export function recipientsOf(
   return { to: fresh([...first, ...original.to], seen), cc: fresh(original.cc, seen) }
 }
 
+/** The account a new mail starts from: the one the source marks, else the first. */
+function writingAccount(accounts: readonly MailAccount[]): string {
+  return (accounts.find((account) => account.writeFrom) ?? accounts[0])?.id ?? ''
+}
+
 export function freshDraft(
   mode: DraftMode,
   conversation: Conversation | undefined,
   accounts: readonly MailAccount[],
 ): Draft {
   const blank: Draft = {
-    accountId: conversation?.row.accountId ?? accounts[0]?.id ?? '',
+    accountId:
+      mode === 'new'
+        ? writingAccount(accounts)
+        : (conversation?.row.accountId ?? writingAccount(accounts)),
     conversationId: mode === 'new' ? null : (conversation?.row.id ?? null),
     mode,
     to: [],

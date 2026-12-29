@@ -609,6 +609,37 @@ describe('the composer', () => {
     expect((await source.draft.list())[0]?.accountId).toBe('home')
   })
 
+  test('a new mail starts from the account the source marks', async () => {
+    const { source } = await setup()
+    open({ source, mode: 'new' })
+    await type('Hello')
+    await pause(1100)
+    await until(() => document.body.textContent?.includes('from robin@example.net'))
+    expect((await source.draft.list())[0]?.accountId).toBe('home')
+  })
+
+  test('without a mark a new mail starts from the first account', async () => {
+    const { source } = await setup((memory) => ({
+      accounts: async () =>
+        (await memory.accounts()).map((account) => ({ ...account, writeFrom: false })),
+    }))
+    open({ source, mode: 'new' })
+    await type('Hello')
+    await pause(1100)
+    await until(() => document.body.textContent?.includes('from robin@example.com'))
+    expect((await source.draft.list())[0]?.accountId).toBe('work')
+  })
+
+  test('a reply keeps the account of its conversation, marked or not', async () => {
+    const { source, conversation } = await setup()
+    const onClub = { ...conversation, row: { ...conversation.row, accountId: 'club' } }
+    open({ source, mode: 'reply', conversation: onClub })
+    await type('Hello')
+    await pause(1100)
+    await until(() => document.body.textContent?.includes('from robin@example.org'))
+    expect((await source.draft.list())[0]?.accountId).toBe('club')
+  })
+
   test('a send for a draft the source has deleted saves it as new, and queues it once', async () => {
     const { source, memory, conversation, sends } = await setup()
     open({ source, mode: 'reply', conversation })

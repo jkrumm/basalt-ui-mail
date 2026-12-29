@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Added
+body: 'A new mail starts from the account the source marks with `writeFrom`, else from the first. A reply keeps the account of its conversation.'
+time: 2026-12-29T16:00:00.000000+01:00

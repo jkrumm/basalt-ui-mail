@@ -4,7 +4,7 @@ import type { Address, Lane, MailAccount, Sender } from '../core/index.js'
 
 export const ACCOUNTS: readonly Omit<MailAccount, 'syncedAt'>[] = [
   { id: 'work', address: 'robin@example.com', health: 'ok' },
-  { id: 'home', address: 'robin@example.net', health: 'ok' },
+  { id: 'home', address: 'robin@example.net', health: 'ok', writeFrom: true },
   { id: 'club', address: 'robin@example.org', health: 'stale' },
 ]
 

@@ -25,6 +25,8 @@ export interface MailAccount {
   health: 'ok' | 'stale' | 'failing' | 'reauth'
   /** When the last sync finished; null before the first. */
   syncedAt: string | null
+  /** A new mail starts from this account. Without one marked, it starts from the first. */
+  writeFrom?: boolean
 }
 
 export interface Address {

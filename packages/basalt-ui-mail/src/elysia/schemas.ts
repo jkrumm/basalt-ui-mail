@@ -43,6 +43,7 @@ export const AccountSchema = t.Object({
   address: text(),
   health: literals(['ok', 'stale', 'failing', 'reauth']),
   syncedAt: nullable(text()),
+  writeFrom: t.Optional(t.Boolean()),
 })
 
 export const AddressSchema = t.Object({ name: nullable(text()), address: text() })
