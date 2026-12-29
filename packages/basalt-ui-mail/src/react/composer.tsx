@@ -514,7 +514,6 @@ function ComposerForm({
       const { id } = latest.current
       if (id !== undefined) rememberRecipients(source, id, [...to, ...cc, ...bcc])
     }
-    nameAll()
     // A send whose answer was lost may have been queued: the outbox says so before anything is sent again.
     if (lost.current) {
       const queued = (await source.outbox()).findLast(
