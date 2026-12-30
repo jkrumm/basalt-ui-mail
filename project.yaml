@@ -15,3 +15,6 @@ ship:
   - { via: push } # a published package, shipped by push like its siblings; a release is `make release`, never a merge
 ciWorkflow: check.yml # CI after the push, so the lead runs the full gate before it
 checks: { fast: make check-fast, full: make check }
+# `remote: true`: the tests pass in the step image on a step host, so they may leave the mini (software-factory docs/project.md).
+steps:
+  light: { make: light, remote: true }
