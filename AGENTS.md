@@ -15,7 +15,8 @@ Run `make check` (everything) or `make check-fast` (no package build) bare, neve
 own: the test step takes its own slot. `make check` installs from the lockfile, runs `bun run fmt:check`,
 `bun run lint:basalt` (`bun lint`, `basalt-ui lint`, `doctor` and `sync --check`) and `bun run typecheck` (`bun check`, with
 core and seed checked again with no DOM and no Node types), all bare; then the step `make light` (`bun test`, in the test
-slot) and then the build. CI's `check.yml` runs `make check` and nothing else. No step
+slot) and then the build. The test script bails at the first failure, so a red run does not wait out every
+broken test; `bun test --isolate <file>` lists all of one file's failures. CI's `check.yml` runs `make check` and nothing else. No step
 starts a browser.
 `tests/readme.test.ts` type-checks the `ts` and `tsx` fences of the root README, which the release packs into the package.
 A test that opens a menu or sheet imports `tests/setup/dom.ts` first, which is why the suite runs with `--isolate`.

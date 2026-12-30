@@ -193,7 +193,8 @@ describe('safety', () => {
   test('every address and URL is under a reserved domain', () => {
     const reserved = /(^|\.)example\.(com|org|net)$/
     const hosts = [
-      ...everything.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g),
+      // The lookbehind starts a match at the head of a run only; without it the seed's long runs make this quadratic.
+      ...everything.matchAll(/(?<![\w.+-])[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g),
       ...everything.matchAll(/(?:https?:)?\/\/([\w-]+(?:\.[\w-]+)+)/g),
     ].map((match) => match[1] ?? '')
     expect(hosts.length).toBeGreaterThan(1000)
