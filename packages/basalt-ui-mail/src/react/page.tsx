@@ -5,7 +5,7 @@
  * context open as full-height sheets. It fills the height its parent gives it and holds its own query client; the host
  * mounts basalt-ui's `<ToastHost />` once, which carries every Undo.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement, ReactNode, RefObject } from 'react'
 import {
   QueryClientProvider,
@@ -58,6 +58,7 @@ import {
 import { BoxMenu, MAILBOXES } from './boxes.js'
 import type { BoxCount } from './boxes.js'
 import { Composer } from './composer.js'
+import type { ComposerProps } from './composer.js'
 import { ContextColumn } from './context.js'
 import { ConversationView } from './conversation.js'
 import type { ReplyMode } from './conversation.js'
@@ -70,7 +71,7 @@ import { MoreMenu } from './more.js'
 import type { MoreAct, Verdict } from './more.js'
 import { ListsBar } from './reading.js'
 import { Screener } from './screener.js'
-import { trackSend, watchSends } from './send.js'
+import { cardedSends, reopenCard, trackSend, watchCards, watchSends } from './send.js'
 import { SendingLine, StuckLine, heldBy, unlisted } from './sending.js'
 import { SnoozeMenu } from './snooze.js'
 import { named } from './text.js'
@@ -272,7 +273,13 @@ function Screen(props: MailPageProps): ReactElement {
       )
   // A mail the list holds did leave, whatever its send was last told.
   const left = sentTab ? heldBy(sentRows ?? []) : undefined
-  const unsent = stuck.filter((item) => !left?.has(item.id))
+  // A send whose card is on screen is told there, once.
+  const carded = useSyncExternalStore(
+    (onChange) => watchCards(source, onChange),
+    () => cardedSends(source),
+    () => cardedSends(source),
+  )
+  const unsent = stuck.filter((item) => !left?.has(item.id) && !carded.has(item.id))
   /** The draft of the new mail on screen, once it has one. */
   const newDraft = useRef<string | undefined>(undefined)
   // An open newsletter is only read and archived: no reply or context.
@@ -294,8 +301,8 @@ function Screen(props: MailPageProps): ReactElement {
   }
 
   // An Undo comes seconds later, when the owner may be elsewhere: it asks where they are then.
-  const latest = useRef({ location, writing, open })
-  latest.current = { location, writing, open }
+  const latest = useRef({ location, writing, open, go })
+  latest.current = { location, writing, open, go }
 
   /**
    * Settles a mail. The open one gives way to the next in the list. An Undo brings it back, and reopens it only for an
@@ -376,6 +383,8 @@ function Screen(props: MailPageProps): ReactElement {
   /** The newest `openDraft`, for an unlock answered after the page moved. */
   const reopen = useRef<(item: Pick<OutboxItem, 'draftId'>) => Promise<void>>(async () => {})
   const openDraft = async ({ draftId }: Pick<OutboxItem, 'draftId'>): Promise<void> => {
+    // A card on screen already stands where the draft would open.
+    if (reopenCard(source, draftId)) return
     try {
       const draft = await source.draft.get(draftId)
       if (draft.conversationId === null) setWriting({ draftId })
@@ -505,6 +514,28 @@ function Screen(props: MailPageProps): ReactElement {
     : (settled && rows.length === 0 && onTop.length === 0) || feed.phase.isError
   const selected = openId !== undefined || (!phone && writing !== null)
 
+  /** The Sent box, with the mail of this send open once a row holds it. */
+  const viewSent = async ({ id }: OutboxItem): Promise<void> => {
+    const there: MailLocation = { tab: 'sent', account }
+    setWriting(null)
+    go(there)
+    // The source may answer before the page is drawn again.
+    latest.current = { ...latest.current, location: there, writing: null }
+    let row: ConversationRow | undefined
+    try {
+      const page = await source.list({ sent: true })
+      row = page.items.find((entry) => entry.sent?.outboxIds.includes(id))
+    } catch {
+      // The Sent box reads the same list, and says so itself.
+      return
+    }
+    const now = latest.current
+    if (row === undefined || now.writing !== null || !samePlace(now.location, there)) return
+    // A filter on another account would hide the mail.
+    const narrowed = row.accountId === account ? account : undefined
+    now.go({ tab: 'sent', account: narrowed, conversation: row.id })
+  }
+
   const newMail = (held: Writing): ReactNode => (
     <Composer
       key={held.round ?? 0}
@@ -519,6 +550,10 @@ function Screen(props: MailPageProps): ReactElement {
       unlock={unlock}
       onClose={() => setWriting(null)}
       onOpenDraft={openSent}
+      onLeave={(to, item) => {
+        if (to === 'sent') void viewSent(item)
+        else go({ tab: 'inbox', account })
+      }}
     />
   )
 
@@ -653,6 +688,10 @@ function Screen(props: MailPageProps): ReactElement {
             onAct={apply}
             onNext={openNext}
             onOpenDraft={openSent}
+            onLeaveSend={(to, item) => {
+              if (to === 'sent') void viewSent(item)
+              else open(undefined)
+            }}
             phone={phone}
             page={root}
             reading={reading}
@@ -750,9 +789,15 @@ function FullSheet({
       }}
     >
       <SheetContent title={title}>
-        <ScrollArea aria-label={title}>
-          <div className="px-4 py-3">{children}</div>
-        </ScrollArea>
+        {/* Only the empty-region check reads it: the sheet is full height by intent, a send's card or not. */}
+        <div
+          data-shot-short="a full sheet, whatever it holds"
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <ScrollArea aria-label={title}>
+            <div className="px-4 py-3">{children}</div>
+          </ScrollArea>
+        </div>
       </SheetContent>
     </Sheet>
   )
@@ -838,6 +883,8 @@ type ReaderProps = Pick<MailPageProps, 'source' | 'unlock' | 'imageOrigin' | 'no
   id: string
   /** Opens the draft of a mail taken back or not sent. */
   onOpenDraft: (item: OutboxItem) => void
+  /** Where the owner goes from the card of a queued reply. */
+  onLeaveSend: NonNullable<ComposerProps['onLeave']>
   /** The draft the reply box opens in place of the newest one. */
   resumed: Draft | null
   /** The reply box has that draft: a later opening of the mail starts from the newest one again. */
@@ -921,6 +968,7 @@ function OpenMail({
   phone,
   page,
   onOpenDraft,
+  onLeaveSend,
 }: Omit<ReaderProps, 'id'> & { conversation: Conversation }): ReactElement {
   const { row, links } = conversation
   // A newsletter is only read and archived, whatever tab the mail was found on: a search lists every lane.
@@ -957,8 +1005,10 @@ function OpenMail({
   }, [resumed])
 
   const reply = (mode: ReplyMode): void => {
-    if (mode === answer.mode && !phone) {
-      replyBox.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus()
+    const box = replyBox.current
+    // A card in the reply box has no text to focus: a reply starts a new one.
+    if (mode === answer.mode && !phone && !box?.querySelector('[data-slot="sent-card"]')) {
+      box?.querySelector<HTMLElement>('[role="textbox"]')?.focus()
     } else setAnswer({ mode, asked: true, round: answer.round + 1 })
   }
 
@@ -1002,6 +1052,7 @@ function OpenMail({
       unlock={unlock}
       onClose={closeReply}
       onOpenDraft={onOpenDraft}
+      onLeave={onLeaveSend}
     />
   )
 
@@ -1063,8 +1114,8 @@ function OpenMail({
       )}
     </>
   )
-  // Only the empty-region check reads it: a mail that is alone in its thread may end high on a phone.
-  const short = conversation.messages.length === 1 ? 'one mail alone' : undefined
+  // Only the empty-region check reads it: a phone shows the latest mail alone, and it may end high.
+  const short = conversation.messages.length === 1 ? 'one mail alone' : 'the latest mail alone'
   if (reading) {
     return (
       <Column label="Mail" short={short}>

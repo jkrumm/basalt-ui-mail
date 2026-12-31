@@ -64,7 +64,10 @@ function Line({
       {badge}
       <span className="flex min-w-0 flex-1 flex-col">
         {to !== undefined && <span className="truncate">{`To ${to}`}</span>}
-        <span className="truncate">{subject}</span>
+        {/* The shot check reads the mark: one line per send, and the draft shows the whole subject. */}
+        <span data-shot-cut="one line per send" className="truncate">
+          {subject}
+        </span>
         {/* The reason wraps: on a phone one line would cut it off. */}
         {reason && <span className="line-clamp-2 text-xs text-muted-foreground">{reason}</span>}
       </span>

@@ -1,7 +1,8 @@
 /**
  * `Composer`: a reply under a mail, a forward or a new mail, with formatting, attachments, saved drafts and send with
- * undo. It reads and writes through the `MailSource` alone. The host app mounts basalt-ui's `<ToastHost />` once,
- * which carries the Undo, and keeps the composer mounted until `onClose`.
+ * undo. It reads and writes through the `MailSource` alone. A queued mail turns it into a card with the Undo and the
+ * outcome. The host app keeps it mounted until `onClose`, and mounts basalt-ui's `<ToastHost />` once, whose toast
+ * reports a send the owner left early.
  *
  * A send never happens twice: one key per send intent, kept only for a repeat after an unlock or a lost answer, and a
  * lost answer is looked up in the outbox before anything is sent again.
@@ -35,6 +36,8 @@ import { newKey } from './key.js'
 import { useMailKey } from './keys.js'
 import { Recipients, splitRecipients, withRecipients } from './recipients.js'
 import { rememberRecipients, trackSend } from './send.js'
+import type { TrackedSend } from './send.js'
+import { SentCard } from './sent-card.js'
 import { addressLine } from './text.js'
 
 const MailEditor = lazy(() => import('./editor.js').then((m) => ({ default: m.MailEditor })))
@@ -60,20 +63,44 @@ export type ComposerProps = {
   unlock?: (() => Promise<boolean>) | undefined
   /** Told the id of the draft it holds, once the source has one. */
   onDraft?: ((id: string) => void) | undefined
-  /** The mail is queued for sending, or the draft was discarded. One toast reports the send from then on. */
+  /**
+   * The draft was discarded, or the owner left the card of a queued mail. A composer taken away before that reports
+   * the send by one toast.
+   */
   onClose: () => void
   /**
-   * The owner took a queued mail back, or asks for the draft of one that did not leave: mount a composer with that
-   * `draftId`. Without it the toast offers no way to the draft, which stays unsent.
+   * The owner took a queued mail back by the toast, or asks there for the draft of one that did not leave: mount a
+   * composer with that `draftId`. Without it the toast offers no way to the draft, which stays unsent. The card's own
+   * Undo and Open draft reopen it in place.
    */
   onOpenDraft?: ((item: OutboxItem) => void) | undefined
+  /**
+   * Where the owner goes from the card of a queued mail, told after `onClose`: `back` to the list, `sent` to the mail
+   * that left. Without it the card offers no way to the sent mail.
+   */
+  onLeave?: ((to: 'back' | 'sent', item: OutboxItem) => void) | undefined
 }
 
 export function Composer(props: ComposerProps): ReactElement {
   // One composer per mode, conversation and draft: another one starts from its own draft.
   const { mode, conversation, draftId = '' } = props
-  return <ComposerFor key={`${mode}:${conversation?.row.id ?? ''}:${draftId}`} {...props} />
+  const own = `${mode}:${conversation?.row.id ?? ''}:${draftId}`
+  // Undo and Open draft on the card start this composer again from the mail's draft, in the same place.
+  const [again, setAgain] = useState<{ of: string; draftId: string; round: number }>()
+  const reopened = again?.of === own ? again : undefined
+  return (
+    <ComposerFor
+      key={`${own}:${reopened?.round ?? 0}`}
+      {...props}
+      {...(reopened && { draftId: reopened.draftId, autoFocus: true })}
+      onReopen={(id) =>
+        setAgain((held) => ({ of: own, draftId: id, round: (held?.round ?? 0) + 1 }))
+      }
+    />
+  )
 }
+
+type FormProps = ComposerProps & { onReopen: (draftId: string) => void }
 
 type Loaded = {
   draft: Draft
@@ -157,7 +184,7 @@ async function load(
   return { draft, accounts, unconfirmed, queued, before }
 }
 
-function ComposerFor(props: ComposerProps): ReactElement {
+function ComposerFor(props: FormProps): ReactElement {
   const { source, mode, conversation, draftId } = props
   const [loaded, setLoaded] = useState<Loaded | 'failed' | 'locked' | null>(null)
   const [round, setRound] = useState(0)
@@ -332,8 +359,10 @@ function ComposerForm({
   onDraft,
   onClose,
   onOpenDraft,
+  onLeave,
+  onReopen,
   loaded,
-}: ComposerProps & { loaded: Loaded }): ReactElement {
+}: FormProps & { loaded: Loaded }): ReactElement {
   const f = useFormat()
   const { accounts } = loaded
   const [draft, setDraft] = useState<Draft>(loaded.draft)
@@ -342,6 +371,8 @@ function ComposerForm({
   )
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** The queued mail, whose card takes the composer's place. */
+  const [queued, setQueued] = useState<TrackedSend | null>(null)
   const [expanded, setExpanded] = useState(mode === 'new' || mode === 'forward')
   const [attaching, setAttaching] = useState(false)
   const [seed, setSeed] = useState(() => ({
@@ -468,16 +499,17 @@ function ComposerForm({
     setSeed((old) => ({ epoch: old.epoch + 1, html: html ?? textToHtml(text) }))
   }
 
-  /** A queued mail closes the composer: the toast reports it from here on. */
+  /** A queued mail turns the composer into its card; where the composer is gone, a toast reports it. */
   const track = (item: OutboxItem): void => {
     lost.current = false
-    trackSend(source, item, { onOpenDraft })
+    const kept = item.status === 'queued' || item.status === 'sending' || item.status === 'sent'
+    const send = trackSend(source, item, { onOpenDraft, carded: kept && alive.current })
     if (!alive.current) return
     if (item.status === 'unconfirmed') setPhase('unconfirmed')
     else if (item.status === 'failed') {
       intent.current = null
       setNotice(item.reason ?? 'Not sent')
-    } else if (item.status !== 'cancelled') onClose()
+    } else if (kept) setQueued(send)
   }
 
   const write = (field: RecipientField, text: string): void => {
@@ -689,7 +721,7 @@ function ComposerForm({
 
   const empty = draft.text === ''
   const reply = draft.mode === 'reply' || draft.mode === 'replyAll'
-  const canSuggest = phase === 'editing' && empty && reply
+  const canSuggest = queued === null && phase === 'editing' && empty && reply
 
   const suggest = async (): Promise<void> => {
     const id = latest.current.conversationId
@@ -765,6 +797,24 @@ function ComposerForm({
     event.preventDefault()
     event.stopPropagation()
     void send()
+  }
+
+  if (queued !== null) {
+    const leave = (to: 'back' | 'sent'): void => {
+      onClose()
+      onLeave?.(to, queued.item)
+    }
+    const reopen = (): void => onReopen(queued.item.draftId)
+    return (
+      <SentCard
+        send={queued}
+        reply={mode !== 'new'}
+        onUndone={reopen}
+        onOpenDraft={reopen}
+        onBack={() => leave('back')}
+        onViewSent={onLeave && (() => leave('sent'))}
+      />
+    )
   }
 
   if (phase === 'unconfirmed') {

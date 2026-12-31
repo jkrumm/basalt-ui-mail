@@ -9,8 +9,11 @@ Deltas on the shipped `basalt-*` rules; the law lives there.
 - A box carries a count only where its mail waits for the owner or is on its way, and Reading its unread. Updates,
   Done and Everything carry none.
 - The account filter narrows every box, the counts and a search. The lines of sends stay, since a send names no account.
-- A queued mail closes its composer, and one toast reports it to the end. While it waits, Sent holds the Undo, since
-  a toast can be dismissed.
+- A queued mail turns its composer into a card: the state (Sending with Undo and a line running out, then Sent with
+  the time, else Not sent or Not confirmed), the subject, one row of buttons. It stays until the owner leaves it and
+  never moves them by itself; leaving never cancels.
+- A send has one voice: its card while on screen, else one toast (also a send the page did not make). While it
+  waits, Sent holds the Undo, since a toast can be dismissed.
 - Sent lists what left by the owner's last mail there, with mail on its way on top; its rows carry no Done or Snooze.
 
 ## Series

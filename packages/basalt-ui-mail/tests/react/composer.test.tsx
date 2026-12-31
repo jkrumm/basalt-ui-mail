@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import type { ReactElement } from 'react'
 import { act, useState } from 'react'
@@ -84,7 +84,6 @@ function mount(element: ReactElement): HTMLElement {
 }
 
 afterEach(() => {
-  unhook?.()
   for (const { root, node } of roots) {
     act(() => root.unmount())
     node.remove()
@@ -115,22 +114,12 @@ const press = async (label: string): Promise<void> => {
   await act(async () => button.click())
 }
 
-// The toast itself is basalt-ui's (its portal needs a DOM at import time, which a shared suite does not give), so
-// the offered Undo is taken where the host receives it.
-let offered: (() => void | Promise<void>) | undefined
-let unhook: (() => void) | undefined
-
-beforeEach(() => {
-  offered = undefined
-  unhook = notify.onShow('info', (payload) => {
-    if (payload.message.startsWith('Sending')) offered = payload.undo?.revert
-  })
-})
-
+// Undo is on the card that stands where the composer was.
 const undo = async (): Promise<void> => {
-  const revert = await until(() => offered)
-  offered = undefined
-  await act(async () => void (await revert()))
+  const button = await until(() =>
+    [...document.querySelectorAll('button')].find((node) => textOf(node).startsWith('Undo ·')),
+  )
+  await act(async () => button.click())
 }
 
 type EditorHandle = { commands: { insertContent: (text: string) => void }; getText: () => string }
@@ -273,6 +262,45 @@ describe('the composer', () => {
     pass(60_000)
     expect(await statuses(source)).toEqual(['cancelled'])
   })
+
+  test('the card goes from Sending with Undo to Sent, and no toast speaks', async () => {
+    const toasts: string[] = []
+    const offs = (['info', 'success'] as const).map((tone) =>
+      notify.onShow(tone, (payload) => toasts.push(payload.message)),
+    )
+    const { source, conversation, pass } = await setup()
+    // Sends of earlier tests still speak, so this one goes to a name of its own.
+    const draft = await source.draft.save({
+      mode: 'reply',
+      accountId: conversation.row.accountId,
+      conversationId: conversation.row.id,
+      to: [{ name: 'Quirin', address: 'quirin@example.com' }],
+      cc: [],
+      bcc: [],
+      subject: 'Re',
+      text: '',
+      html: null,
+      attachments: [],
+    })
+    open({ source, mode: 'reply', conversation: { ...conversation, draftId: draft.id } })
+    await type('Hello')
+    await press('Send')
+    const card = await until(() => document.querySelector('[data-slot="sent-card"]'))
+    expect(textOf(card)).toContain('Sending to')
+    expect(textOf(card)).toContain('Undo ·')
+    expect(document.body.textContent).not.toContain('Hello')
+    pass(60_000)
+    // The card learns of it once the undo time, told by the real clock, is over.
+    for (let i = 0; i < 200 && !textOf(card).includes('Sent to'); i += 1) await pause(100)
+    expect(textOf(card)).toContain('Sent to')
+    expect(buttonNamed('Back to list')).toBeDefined()
+    // A composer on its own has nowhere to show the sent mail.
+    expect(buttonNamed('View in Sent')).toBeUndefined()
+    for (const off of offs) off()
+    expect(toasts.filter((message) => message.includes('Quirin'))).toEqual([])
+    await press('Back to list')
+    await until(() => document.querySelector('[data-slot="sent-card"]') === null)
+  }, 30_000)
 
   test('a send after Undo takes a new key and sends once', async () => {
     const { source, conversation, sends, pass } = await setup()

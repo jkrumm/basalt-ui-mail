@@ -192,6 +192,20 @@ describe('the mail page on a phone', () => {
     await until(() => find(`${SHEET} [data-slot="composer"]`))
   })
 
+  test('a queued reply turns the sheet into its card', async () => {
+    await open((todo) => todo[0]!.id)
+    await until(() => find(MAIL))
+    await click(`${MAIL} button`, 'Reply')
+    const box = await until(() => find(`${SHEET} .ProseMirror`))
+    const { commands } = (
+      box as unknown as { editor: { commands: { insertContent: (text: string) => void } } }
+    ).editor
+    await act(async () => commands.insertContent('See you there'))
+    await click(`${SHEET} button`, 'Send')
+    await until(() => find(`${SHEET} [data-slot="sent-card"]`))
+    expect(find(`${SHEET} [data-slot="composer"]`)).toBeUndefined()
+  })
+
   test('Write opens a new mail in a sheet over the list', async () => {
     const { todo } = await open()
     await until(() => find(row(todo[0]!.id)))

@@ -353,14 +353,17 @@ export function ConversationView({
         </Button>
       )}
       {latest !== undefined && (
-        <MailThread
-          key={`${row.id}:${latest.id}`}
-          label={subject}
-          messages={shown.map((message) =>
-            mailOf(message, { renderBody, onShowImages, imageOrigin, onKey }),
-          )}
-          reply={reply}
-        />
+        <div className="flex min-w-0 flex-col gap-3">
+          {/* Keyed so a new latest message opens. The reply stays outside: its composer and card live on. */}
+          <MailThread
+            key={`${row.id}:${latest.id}`}
+            label={subject}
+            messages={shown.map((message) =>
+              mailOf(message, { renderBody, onShowImages, imageOrigin, onKey }),
+            )}
+          />
+          {reply}
+        </div>
       )}
     </div>
   )

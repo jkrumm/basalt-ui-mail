@@ -924,11 +924,17 @@ const later = async (read: () => boolean): Promise<void> => {
 
 describe('a send', () => {
   test('closes the mail at once, and one toast goes from Sending to Sent', async () => {
-    const { source, memory } = await setup((held) => slowSend(held, { afterMs: 4000 }))
+    // An undo window a slow machine cannot use up before the card is left.
+    const { source, memory } = await setup((held) =>
+      slowSend(held, { delayMs: 3000, afterMs: 4000 }),
+    )
     const draft = await saveNew(memory, { cc: [{ address: 'desk@example.org' }] })
     open({ source })
     await sendDraft(draft.id)
     await until(() => subjectField() === null)
+    // The card tells the send until the owner leaves it.
+    expect(toasts.filter((toast) => toast.message.startsWith('Sending'))).toEqual([])
+    await openTab('Inbox')
     const told = () => toasts.filter((toast) => toast.message.endsWith('to Vera +1'))
     await later(() => told().some((toast) => toast.message.startsWith('Sent ')))
     expect(told().map((toast) => [toast.message, toast.undo !== undefined])).toEqual([
@@ -951,9 +957,96 @@ describe('a send', () => {
     const draft = await saveNew(memory, { cc: [{ address: 'desk@example.org' }] })
     open({ source })
     await sendDraft(draft.id)
+    await until(() => document.querySelector('[data-slot="sent-card"]'))
+    await openTab('Inbox')
     await until(() => toasts.some((toast) => toast.message === 'Sending to Vera +1'))
     expect(toasts.filter((toast) => toast.message === 'Sending to Vera')).toEqual([])
   })
+
+  const card = () => document.querySelector('[data-slot="sent-card"]')
+  const cardSays = (words: string) => () => textOf(card() ?? document.body).includes(words)
+
+  test('a new mail leaves its card in the pane, and View in Sent opens the mail', async () => {
+    const { source, memory } = await setup()
+    // Sends of earlier tests still speak, so this one goes to a name of its own.
+    const draft = await saveNew(memory, { to: [{ name: 'Quirin', address: 'quirin@example.com' }] })
+    const places = open({ source })
+    await sendDraft(draft.id)
+    await until(() => card() !== null)
+    expect(textOf(card()!)).toContain('Sending to Quirin')
+    expect(textOf(card()!)).toContain('The ladders')
+    expect(subjectField()).toBeNull()
+    // The demo source holds a mail for ten seconds.
+    for (let i = 0; i < 200 && !cardSays('Sent to Quirin')(); i += 1) await pause(100)
+    expect(textOf(card()!)).toContain('Sent to Quirin')
+    expect(document.activeElement).toBe(buttonNamed('Back to inbox')!)
+    expect(toasts.filter((toast) => toast.message.endsWith('to Quirin'))).toEqual([])
+    await press('View in Sent')
+    await until(() => card() === null)
+    const [held] = (await memory.list({ sent: true })).items
+    expect(held?.subject).toBe('The ladders')
+    await until(() => places.at(-1)?.conversation === held?.id)
+    expect(places.at(-1)?.tab).toBe('sent')
+    await until(() => subject() === 'The ladders')
+  }, 30_000)
+
+  test('a reply shows the card in the reply box, and Back to list closes the mail', async () => {
+    const { source, todo } = await setup((held) => slowSend(held, {}))
+    const row = at(todo, 0)
+    open({ source, location: undefined })
+    await openRow(row.id)
+    await opened(row)
+    const box = await until(() => document.querySelector('.ProseMirror'))
+    const { commands } = (box as unknown as { editor: EditorHandle }).editor
+    await act(async () => commands.insertContent('See you there'))
+    await press('Send')
+    await until(() => card() !== null)
+    expect(textOf(document.body)).not.toContain('See you there')
+    await later(cardSays('Sent to'))
+    await press('Back to list')
+    await until(() => card() === null)
+  }, 20_000)
+
+  test('the reply card stays when the sent answer joins the thread', async () => {
+    const { source, memory, todo } = await setup()
+    const row = at(todo, 0)
+    open({ source, location: undefined })
+    await openRow(row.id)
+    await opened(row)
+    const box = await until(() => document.querySelector('.ProseMirror'))
+    const { commands } = (box as unknown as { editor: EditorHandle }).editor
+    await act(async () => commands.insertContent('Ten suits me'))
+    await press('Send')
+    await until(() => card() !== null)
+    const held = (await memory.conversation(row.id)).messages.length
+    // The demo source holds a mail for ten seconds, then appends it to the conversation.
+    for (let i = 0; i < 200 && (await memory.conversation(row.id)).messages.length === held; i += 1)
+      await pause(100)
+    await later(() => textOf(document.body).includes(`${held} earlier message`))
+    expect(textOf(card() ?? document.body)).toContain('Sent to')
+  }, 30_000)
+
+  for (const [end, state, reason, shown] of [
+    ['failed', 'Not sent', 'No such address', 'Send'],
+    ['unconfirmed', 'Not confirmed', 'The mail may have left', 'Close'],
+  ] as const) {
+    test(`the card of one that ends ${end} says why, and Open draft reopens it in place`, async () => {
+      const { source, memory } = await setup((held) => slowSend(held, { end }))
+      const draft = await saveNew(memory)
+      open({ source })
+      await sendDraft(draft.id)
+      await until(() => card() !== null)
+      await later(cardSays(state))
+      expect(textOf(card()!)).toContain(reason)
+      expect(toasts.filter((toast) => toast.title?.startsWith('Not ') === true)).toEqual([])
+      // The list says it only once the card is left.
+      expect(document.querySelector('[data-slot="mail-stuck"]')).toBeNull()
+      await press('Open draft')
+      // A mail that may have left opens with no way to send it again.
+      await until(() => card() === null)
+      await until(() => buttonNamed(shown))
+    }, 20_000)
+  }
 
   test('two mails on their way have a toast each', async () => {
     const { source, memory } = await setup((held) => slowSend(held, { delayMs: 5000 }))
@@ -963,6 +1056,8 @@ describe('a send', () => {
     await sendDraft(first.id)
     await until(() => subjectField() === null)
     await sendDraft(second.id)
+    await until(() => document.querySelector('[data-slot="sent-card"]'))
+    await openTab('Inbox')
     await until(() => toasts.some((toast) => toast.message === 'Sending to Ben'))
     const keys = toasts.filter((toast) => toast.message.startsWith('Sending')).map((t) => t.key)
     expect(new Set(keys).size).toBe(2)
@@ -978,8 +1073,8 @@ describe('a send', () => {
     const { commands } = (box as unknown as { editor: EditorHandle }).editor
     await act(async () => commands.insertContent('See you there'))
     await press('Send')
-    // The reply box is empty again.
-    await until(() => document.querySelector('.ProseMirror')?.textContent === '')
+    // The reply box holds the card.
+    await until(() => document.querySelector('[data-slot="sent-card"]'))
     await openTab('Waiting')
     const sending = await until(() => toasts.find((toast) => toast.message.startsWith('Sending')))
     await act(async () => void (await sending.undo?.()))
@@ -1107,6 +1202,8 @@ describe('a send', () => {
       const draft = await saveNew(memory)
       open({ source })
       await sendDraft(draft.id)
+      await until(() => document.querySelector('[data-slot="sent-card"]'))
+      await openTab('Waiting')
       const toast = await until(() => toasts.find((entry) => entry.title === title))
       expect(toast.message).toBe(message)
       expect(toast.action?.label).toBe('Open draft')

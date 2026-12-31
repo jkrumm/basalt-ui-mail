@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: 'After Send, a card takes the composer''s place and shows that the mail is going, then that it went. A toast reports the send only once you leave the card. If you render the exported `Composer` yourself, it now stays on screen until left and calls `onClose` only then. The new `onLeave` prop reports which button was used.'
+time: 2026-12-31T10:00:00.000000+01:00
