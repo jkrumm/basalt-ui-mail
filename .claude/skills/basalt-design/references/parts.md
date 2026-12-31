@@ -164,6 +164,12 @@ Every shipped part, grouped by the question it answers; open `node_modules/basal
 - `QuestionCard` (`basalt-ui/ai`): a model or an agent asks the person to choose, and can propose one answer
 - `ReasoningTrace` (`basalt-ui/ai`): the reasoning and tool calls behind a model reply, from another runtime than partView reads
 
+## Show, select, drag, zoom and browse photos
+
+- `PhotoGrid` (`basalt-ui/photos`): people look through, select, drag and open many photos of mixed shapes
+- `PhotoStage` (`basalt-ui/photos`): a page shows large photos one after another, or a few to choose between: culling, review, an editor
+- `PhotoStrip` (`basalt-ui/photos`): a viewer shows one photo and offers the rest of a long set underneath it
+
 ## Check the shipped surface in a test
 
 - `SLOTS` (`basalt-ui/testing`): a test or a browser-lane assertion selects a part, or checks that a module renders the parts it declares
@@ -207,7 +213,7 @@ Every shipped part, grouped by the question it answers; open `node_modules/basal
 - `basalt-ui/ui/one-time-code` (`OneTimeCode`): a short code the user receives and types: a sign-in or verification code, a PIN
 - `basalt-ui/ui/password-input` (`PasswordInput`): a password to sign in with or to set
 - `basalt-ui/ui/photo` (`Photo`): a picture comes from a URL that may be missing or fail: a cover, a poster, a course card, a journal entry
-- `basalt-ui/ui/popover` (`Popover`): a panel of any content hangs off one trigger and is not a decision (a filter pill, a rich hover card, a small form)
+- `basalt-ui/ui/popover` (`Popover`): a panel of any content hangs off one trigger, is not a decision and the reader travels into it (a filter pill, a rich hover panel, a small form)
 - `basalt-ui/ui/progress` (`Progress`, `Ring`): a task has a measure (an upload, an import) or is running with an unknown end (`value={null}`)
 - `basalt-ui/ui/quick-picks` (`QuickPicks`): a field has a few common values worth one click: dates, durations, amounts
 - `basalt-ui/ui/radio-group` (`Radio`): one value of a few (up to about five) that the user should see all at once
