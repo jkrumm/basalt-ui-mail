@@ -11,6 +11,7 @@ import { Bold, Italic, Link, List, ListOrdered, TextQuote } from 'lucide-react'
 import { Button } from 'basalt-ui/ui/button'
 import { Input } from 'basalt-ui/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from 'basalt-ui/ui/popover'
+import { Toolbar, ToolbarButton } from 'basalt-ui/ui/toolbar'
 import { Tooltip } from 'basalt-ui/ui/tooltip'
 import { serialise, toText } from './editor-html.js'
 
@@ -74,7 +75,9 @@ function LinkButton({ editor }: { editor: Editor }): ReactElement {
   }
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="ghost" size="sm" shape="icon" aria-label="Link" />}>
+      <PopoverTrigger
+        render={<ToolbarButton variant="ghost" size="sm" shape="icon" aria-label="Link" />}
+      >
         <Link />
       </PopoverTrigger>
       <PopoverContent aria-label="Link address" className="w-72">
@@ -102,16 +105,16 @@ function LinkButton({ editor }: { editor: Editor }): ReactElement {
   )
 }
 
-function Toolbar({ editor }: { editor: Editor }): ReactElement {
+function FormatBar({ editor }: { editor: Editor }): ReactElement {
   const active = useEditorState({
     editor,
     selector: ({ editor: current }) => MARKS.map((mark) => current.isActive(mark.active)),
   })
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <Toolbar aria-label="Formatting">
       {MARKS.map((mark, index) => (
         <Tooltip key={mark.label} label={mark.label}>
-          <Button
+          <ToolbarButton
             variant={active[index] ? 'secondary' : 'ghost'}
             size="sm"
             shape="icon"
@@ -120,11 +123,11 @@ function Toolbar({ editor }: { editor: Editor }): ReactElement {
             onClick={() => mark.run(editor)}
           >
             <mark.icon />
-          </Button>
+          </ToolbarButton>
         </Tooltip>
       ))}
       <LinkButton editor={editor} />
-    </div>
+    </Toolbar>
   )
 }
 
@@ -175,7 +178,7 @@ export function MailEditor({
         )}
         <EditorContent editor={editor} />
       </div>
-      {toolbar && editor !== null && <Toolbar editor={editor} />}
+      {toolbar && editor !== null && <FormatBar editor={editor} />}
     </div>
   )
 }

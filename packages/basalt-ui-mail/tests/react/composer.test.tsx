@@ -215,6 +215,28 @@ describe('the composer', () => {
     expect(drafts[0]?.to).toHaveLength(1)
   })
 
+  test('the formatting bar is one tab stop, and the arrow keys move between its marks', async () => {
+    const { source, conversation } = await setup()
+    open({ source, mode: 'reply', conversation })
+    await type('Hello')
+    const bold = await until(() => buttonNamed('Bold'))
+    const italic = await until(() => buttonNamed('Italic'))
+    const bar = await until(() => document.querySelector<HTMLElement>('[role="toolbar"]'))
+    const tabStops = [...bar.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (button) => button.tabIndex === 0,
+    )
+    expect(tabStops).toHaveLength(1)
+    const press = (key: string): Promise<void> =>
+      act(async () => {
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      })
+    await act(async () => bold.focus())
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(italic)
+    await press('ArrowLeft')
+    expect(document.activeElement).toBe(bold)
+  })
+
   test('the collapsed reply names Cc and Bcc beside To', async () => {
     const { source, conversation } = await setup()
     const saved = await source.draft.save({

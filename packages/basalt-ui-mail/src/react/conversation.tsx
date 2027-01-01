@@ -10,6 +10,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { Archive, Check, Clock, ListTodo } from 'lucide-react'
 import { MailThread } from 'basalt-ui/cards'
 import type { MailMessage } from 'basalt-ui/cards'
+import { Chevron } from 'basalt-ui/core/chevron'
 import type { CalendarDate, Format } from 'basalt-ui/core/format'
 import { useFormat } from 'basalt-ui/core/format'
 import { Heading } from 'basalt-ui/page'
@@ -207,20 +208,6 @@ function mailOf(message: Message, body: BodyProps): MailMessage {
     content: bodyOf(message, body),
     attachments: message.attachments.map(fileOf),
   }
-}
-
-function Chevron(): ReactElement {
-  return (
-    <svg viewBox="0 0 16 16" className="size-icon" fill="none" aria-hidden="true">
-      <path
-        d="M4 6l4 4 4-4"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
 }
 
 export function ConversationView({

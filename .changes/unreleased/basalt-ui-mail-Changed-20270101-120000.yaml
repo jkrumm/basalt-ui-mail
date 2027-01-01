@@ -1,0 +1,4 @@
+project: basalt-ui-mail
+kind: Changed
+body: 'The reply menu''s chevron is basalt-ui''s own. The formatting bar under a composer is basalt-ui''s Toolbar: one tab stop, and the arrow keys move between its marks.'
+time: 2027-01-01T12:00:00.000000+01:00
