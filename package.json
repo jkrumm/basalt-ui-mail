@@ -22,7 +22,7 @@
   "devDependencies": {
     "@shadcn/lint": "0.2.5",
     "@types/react": "19.3.4",
-    "basalt-config": "2.6.1",
+    "basalt-config": "2.6.2",
     "basalt-ui": "3.90.0",
     "changie": "1.27.0",
     "react": "19.3.1",
